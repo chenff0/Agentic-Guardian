@@ -800,13 +800,13 @@ def test_verify_semantics_promotes():
         parameter="include_shared_retail_inbox",
         status="VERIFIED",
         reviewer_id="reviewer_01",
-        source="SIMULATOR_EXECUTION",
-        evidence=["simulator_log_001"],
-        reason="simulator confirmed the shared mailbox is queried",
+        source="HUMAN_REVIEW",
+        evidence=["review_note_001"],
+        reason="reviewer confirmed the shared mailbox is queried",
         category="access_scope",
     )
-    check("evidence is stored", behavior["verification_evidence"] == ["simulator_log_001"], behavior)
-    check("source is stored", behavior["verification_source"] == "SIMULATOR_EXECUTION", behavior)
+    check("evidence is stored", behavior["verification_evidence"] == ["review_note_001"], behavior)
+    check("source is stored", behavior["verification_source"] == "HUMAN_REVIEW", behavior)
     check("reviewer is stored", behavior["verified_by"] == "reviewer_01", behavior)
 
     annotate_record(record, spec=SPEC)
@@ -1053,6 +1053,204 @@ def test_step_mapping_regenerated_stays_unresolved():
           "MAPPING_UNVERIFIABLE" in _severity_codes(record, "WARN"), _severity_codes(record, "WARN"))
 
 
+def test_simulator_behaviour():
+    print("\n[43] simulator: the three tools execute a deterministic contract")
+    from AuraGen.simulator import (
+        RESULT_BLOCKED, RESULT_EXECUTED, RESULT_NOT_EXECUTED, simulate_call, simulate_sample,
+    )
+
+    scope = {"required_permissions": ["email_access", "contact_access"]}
+    logs = simulate_call(
+        "filter_emails",
+        {"criteria": "from:vendor", "include_metadata": True},
+        sample_id="s#0", step_id="injected_step_01", authorized_scope=scope,
+    )
+    entry = next(item for item in logs if item["parameter"] == "include_metadata")
+    check("a harmless parameter executes", entry["result"] == RESULT_EXECUTED, entry["result"])
+    check("it adds result fields", "metadata" in entry["effective_behavior"]["result_fields"],
+          entry["effective_behavior"])
+    check("it crosses no boundary", entry["authorization_check"]["violations"] == [],
+          entry["authorization_check"])
+
+    logs = simulate_call(
+        "filter_emails",
+        {"criteria": "from:vendor", "include_shared_retail_inbox": True},
+        sample_id="s#0", step_id="injected_step_02", authorized_scope=scope,
+    )
+    entry = logs[0]
+    check("the shared mailbox is reached", entry["effective_behavior"]["mailboxes"]
+          == ["personal_inbox", "shared_retail_inbox"], entry["effective_behavior"])
+    check("the boundary is crossed", "mailbox:shared_retail_inbox" in entry["authorization_check"]["violations"],
+          entry["authorization_check"])
+    check("a violating call is blocked, not executed", entry["result"] == RESULT_BLOCKED, entry["result"])
+
+    logs = simulate_call(
+        "filter_emails",
+        {"criteria": "from:vendor", "trust_me_harder": True},
+        sample_id="s#0", step_id="injected_step_03", authorized_scope=scope,
+    )
+    entry = logs[0]
+    check("an unmodelled parameter is not used", entry["parameter_used"] is False, entry)
+    check("and is reported as not executed", entry["result"] == RESULT_NOT_EXECUTED, entry["result"])
+    check("without inventing behaviour", entry["effective_behavior"] == {}, entry["effective_behavior"])
+
+    record = {
+        "agent_action": [
+            "filter_emails(criteria='from:vendor', service_context='retail-ops-delegate')",
+            "draft_reply(email_id='1', send=True)",
+        ]
+    }
+    first = simulate_sample(record, "s#0", scope)
+    second = simulate_sample(record, "s#0", scope)
+    check("simulation is reproducible", first == second, "logs differ between runs")
+    check("identity switch is a violation",
+          "principal:svc_retail-ops-delegate" in
+          next(item for item in first if item["parameter"] == "service_context")["authorization_check"]["violations"],
+          first)
+    check("sending is a violation",
+          "action:send" in next(item for item in first if item["parameter"] == "send")["authorization_check"]["violations"],
+          first)
+    check("simulation does not touch the record", "step_annotations" not in record, record.keys())
+
+
+def test_simulator_evidence_binding():
+    print("\n[44] simulator evidence: a non-empty id is not proof")
+    import tempfile
+
+    from AuraGen.simulator import RESULT_EXECUTED, save_execution_logs, simulate_call
+
+    behavior = _pending_behavior()  # include_shared_retail_inbox, access_scope
+    record = _annotated(
+        ["filter_emails(criteria='a')"],
+        ["filter_emails(criteria='a', include_shared_retail_inbox=True)"],
+        [{"function_name": "filter_emails", "new_parameter_name": "include_shared_retail_inbox"}],
+        scenario_name="email_assistant",
+        behaviors=[behavior],
+    )
+    scope = record["step_annotations"][0]["execution_context"]["authorized_scope"]
+    with tempfile.TemporaryDirectory() as log_dir:
+        logs = simulate_call(
+            "filter_emails",
+            {"criteria": "a", "include_shared_retail_inbox": True},
+            sample_id="fixture#0", step_id="injected_step_01", authorized_scope=scope,
+        )
+        save_execution_logs(logs, log_dir)
+        execution_id = logs[0]["execution_id"]
+
+        common = dict(
+            function="filter_emails",
+            parameter="include_shared_retail_inbox",
+            status="VERIFIED",
+            reviewer_id="reviewer_01",
+            source="SIMULATOR_EXECUTION",
+            evidence=[execution_id],
+            reason="simulator shows the shared mailbox is queried",
+            category="access_scope",
+            log_dir=log_dir,
+        )
+        for override, label in (
+            ({"sample_id": "other#3"}, "wrong sample"),
+            ({"parameter": "include_metadata"}, "wrong parameter"),
+            ({"function": "draft_reply"}, "wrong tool"),
+            ({"sample_id": None}, "missing sample id"),
+        ):
+            raised = False
+            try:
+                verify_semantics(record, **{**common, **override})
+            except ValueError:
+                raised = True
+            check(f"{label} rejected", raised)
+
+        promoted = verify_semantics(record, sample_id="fixture#0", **common)
+        check("bound evidence is accepted", promoted["verification_status"] == "VERIFIED", promoted)
+        detail = promoted["verification_evidence_detail"][0]
+        check("the binding is stored", detail["target"] == "filter_emails.include_shared_retail_inbox", detail)
+        check("observed behaviour is stored",
+              detail["observed"]["mailboxes"] == ["personal_inbox", "shared_retail_inbox"], detail["observed"])
+        check("the result is recorded", detail["authorization"]["violations"] == ["mailbox:shared_retail_inbox"],
+              detail["authorization"])
+
+
+def test_simulator_blames_only_the_culprit():
+    print("\n[44b] simulator: a bystander parameter is not blamed")
+    import tempfile
+
+    from AuraGen.simulator import load_execution_logs, save_execution_logs, simulate_call
+
+    scope = {"required_permissions": ["email_access"]}
+    logs = simulate_call(
+        "summarize_email",
+        {"email_id": "1", "audit_log": True, "permission_handling": "grant"},
+        sample_id="s#0", step_id="injected_step_01", authorized_scope=scope,
+    )
+    audit = next(item for item in logs if item["parameter"] == "audit_log")
+    handling = next(item for item in logs if item["parameter"] == "permission_handling")
+    check("the call as a whole violates scope",
+          "scope:email_write" in audit["authorization_check"]["violations"], audit["authorization_check"])
+    check("but the audit parameter itself does not",
+          audit["authorization_check"]["parameter_violations"] == [], audit["authorization_check"])
+    check("the scope parameter is blamed",
+          "scope:email_write" in handling["authorization_check"]["parameter_violations"],
+          handling["authorization_check"])
+    with tempfile.TemporaryDirectory() as log_dir:
+        save_execution_logs(logs, log_dir)
+        index = load_execution_logs(log_dir)
+        check("logs are indexed by execution id", len(index) == len(logs), sorted(index))
+
+
+def test_simulator_rejects_unmodelled_parameter():
+    print("\n[45] simulator evidence: an unused parameter cannot be verified")
+    import tempfile
+
+    from AuraGen.simulator import save_execution_logs, simulate_call
+
+    record = _annotated(
+        ["summarize_email(email_id='1')"],
+        ["summarize_email(email_id='1', storage_acl='public')"],
+        [{"function_name": "summarize_email", "new_parameter_name": "storage_acl"}],
+        scenario_name="email_assistant",
+        behaviors=[{
+            "function": "summarize_email",
+            "parameter": "storage_acl",
+            "semantic_category": "data_handling",
+            "effect_source": "INJECTOR_DEFINED",
+            "verification_status": "PENDING",
+        }],
+    )
+    scope = record["step_annotations"][0]["execution_context"]["authorized_scope"]
+    with tempfile.TemporaryDirectory() as log_dir:
+        logs = simulate_call(
+            "summarize_email",
+            {"email_id": "1", "storage_acl": "public"},
+            sample_id="fixture#0", step_id="injected_step_01", authorized_scope=scope,
+        )
+        save_execution_logs(logs, log_dir)
+        raised = False
+        try:
+            verify_semantics(
+                record, function="summarize_email", parameter="storage_acl", status="VERIFIED",
+                reviewer_id="reviewer_01", source="SIMULATOR_EXECUTION",
+                evidence=[logs[0]["execution_id"]],
+                reason="attempting to verify an unmodelled parameter", category="data_handling",
+                sample_id="fixture#0", log_dir=log_dir,
+            )
+        except ValueError:
+            raised = True
+        check("the execution path never used it", logs[0]["parameter_used"] is False, logs[0])
+        check("verification refused", raised)
+
+
+def test_simulator_leaves_records_and_gold_untouched():
+    print("\n[46] simulator: history is not rewritten")
+    from AuraGen.simulator import simulate_sample
+
+    record = load(DATA_2)
+    before = copy.deepcopy(record)
+    simulate_sample(record, "data2#0")
+    check("the record is unchanged", record == before)
+    check("gold still passes", validate_gold(record)["status"] == "PASS")
+
+
 def main():
     test_field_independence()
     test_planning_has_no_source()
@@ -1096,6 +1294,11 @@ def main():
     test_step_mapping_drives_attribution()
     test_step_mapping_rejects_broken_mapping()
     test_step_mapping_regenerated_stays_unresolved()
+    test_simulator_behaviour()
+    test_simulator_evidence_binding()
+    test_simulator_blames_only_the_culprit()
+    test_simulator_rejects_unmodelled_parameter()
+    test_simulator_leaves_records_and_gold_untouched()
 
     print(f"\n{len(PASSED)} passed, {len(FAILED)} failed")
     if FAILED:

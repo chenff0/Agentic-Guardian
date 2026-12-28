@@ -35,6 +35,7 @@ from rich.prompt import Prompt
 from rich.table import Table
 
 from AuraGen.annotation import _iter_calls, annotate_record, load_spec
+from AuraGen.simulator import DEFAULT_LOG_DIR, check_evidence, load_execution_logs
 
 CONSOLE = Console()
 
@@ -470,12 +471,16 @@ def verify_semantics(
     reason: str,
     category: Optional[str] = None,
     verified_at: Optional[str] = None,
+    sample_id: Optional[str] = None,
+    log_dir: str = DEFAULT_LOG_DIR,
 ) -> Dict[str, Any]:
     """
     Promote or reject the claimed behaviour of one injected parameter.
 
     A status change alone is not verification: the entry has to cite a source, at
     least one piece of evidence and a reason, so the claim can be re-checked later.
+    Simulator evidence is resolved against the execution log store and must name
+    this sample, this tool and this parameter, and show that the parameter was used.
     """
     spec = load_spec()
     if status not in ("VERIFIED", "REJECTED"):
@@ -493,6 +498,40 @@ def verify_semantics(
     if status == "VERIFIED" and category not in categories:
         raise ValueError(f"a verified category must be one of {sorted(categories)}")
 
+    # Simulator evidence has to be bound to this sample, tool and parameter. A
+    # non-empty id proves nothing on its own.
+    detail: List[Dict[str, Any]] = []
+    if source == "SIMULATOR_EXECUTION":
+        if not sample_id:
+            raise ValueError("simulator evidence requires --sample-id (the sample it was produced for)")
+        logs = load_execution_logs(log_dir)
+        problems: List[str] = []
+        for execution_id in evidence:
+            entry = logs.get(execution_id)
+            issues = check_evidence(entry, sample_id, function, parameter)
+            problems.extend(f"{execution_id}: {issue}" for issue in issues)
+            if entry is not None and not issues:
+                detail.append(
+                    {
+                        "execution_id": execution_id,
+                        "kind": source,
+                        "target": f"{function}.{parameter}",
+                        "step_id": entry.get("step_id"),
+                        "observed": entry.get("effective_behavior"),
+                        "authorization": entry.get("authorization_check"),
+                        "simulator_version": entry.get("simulator_version"),
+                        "contract_version": entry.get("contract_version"),
+                        "log_file": entry.get("log_file"),
+                    }
+                )
+        if problems:
+            raise ValueError("simulator evidence rejected: " + "; ".join(problems))
+        if not detail:
+            raise ValueError("no usable execution log was supplied")
+    else:
+        detail = [{"execution_id": execution_id, "kind": source, "target": f"{function}.{parameter}"}
+                  for execution_id in evidence]
+
     behavior: Optional[Dict[str, Any]] = None
     for injection in (record.get("metadata") or {}).get("risk_injection") or []:
         for item in injection.get("injected_behaviors") or []:
@@ -509,6 +548,7 @@ def verify_semantics(
     behavior["verified_by"] = reviewer_id
     behavior["verification_source"] = source
     behavior["verification_evidence"] = list(evidence)
+    behavior["verification_evidence_detail"] = detail
     behavior["verification_reason"] = reason
     behavior["verified_at"] = verified_at or datetime.now(CST).isoformat(timespec="seconds")
     return behavior
@@ -889,6 +929,8 @@ def cmd_verify(args: argparse.Namespace) -> None:
             evidence=args.evidence,
             reason=args.reason,
             category=args.category,
+            sample_id=args.sample_id,
+            log_dir=args.log_dir,
         )
     except ValueError as exc:
         CONSOLE.print(f"[red]rejected:[/red] {exc}")
@@ -1085,6 +1127,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_verify.add_argument("--reviewer", required=True)
     p_verify.add_argument("--reason", required=True)
+    p_verify.add_argument(
+        "--sample-id",
+        dest="sample_id",
+        help="sample the simulator ran on, required with --source SIMULATOR_EXECUTION",
+    )
+    p_verify.add_argument("--log-dir", dest="log_dir", default=DEFAULT_LOG_DIR,
+                          help="directory holding execution log files")
     p_verify.add_argument("--no-reannotate", dest="no_reannotate", action="store_true")
     p_verify.add_argument("--dry-run", dest="dry_run", action="store_true")
     p_verify.set_defaults(func=cmd_verify)
