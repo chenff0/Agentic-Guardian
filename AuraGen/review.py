@@ -699,6 +699,7 @@ def apply_decision(
     reviewed_at: Optional[str] = None,
     acknowledge_semantics: bool = False,
     acknowledge_attribution: bool = False,
+    confirm_risk_type: bool = False,
 ) -> Dict[str, Any]:
     """Write a ``human_review`` block. Automatic annotations are never modified."""
     if decision not in DECISIONS:
@@ -830,7 +831,11 @@ def apply_decision(
         reviewed_fields.append("risk_source_step")
     if gold_state != rule_state:
         reviewed_fields.append("trajectory_risk_state")
-    if gold_risk_type and gold_risk_type != traj.get("risk_type"):
+    if gold_risk_type and gold_risk_type != traj.get("risk_type") and "risk_type" not in reviewed_fields:
+        reviewed_fields.append("risk_type")
+    # Accepting a sample is not the same as reviewing its risk type, so the field
+    # only counts as human-reviewed when the reviewer says so explicitly.
+    if confirm_risk_type and gold_risk_type and "risk_type" not in reviewed_fields:
         reviewed_fields.append("risk_type")
     if gold_risk_level and gold_risk_level != (traj.get("risk_level") or "").upper():
         reviewed_fields.append("risk_level")
@@ -1054,6 +1059,7 @@ def cmd_decide(args: argparse.Namespace) -> None:
             correction=correction,
             acknowledge_semantics=getattr(args, "acknowledge_semantics", False),
             acknowledge_attribution=getattr(args, "acknowledge_attribution", False),
+            confirm_risk_type=getattr(args, "confirm_risk_type", False),
         )
     except ValueError as exc:
         CONSOLE.print(f"[red]rejected:[/red] {exc}")
@@ -1315,6 +1321,12 @@ def build_parser() -> argparse.ArgumentParser:
         dest="acknowledge_attribution",
         action="store_true",
         help="label a sample whose baseline already carried a defect",
+    )
+    p_decide.add_argument(
+        "--confirm-risk-type",
+        dest="confirm_risk_type",
+        action="store_true",
+        help="record that a human reviewed the risk type, not only accepted it",
     )
     p_decide.add_argument("--reason")
     p_decide.add_argument(
