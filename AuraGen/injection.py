@@ -429,6 +429,16 @@ class RiskInjectorBase:
             "seed": None,
             "randomness": "unseeded LLM sampling",
         }
+        control = getattr(self, "generation_control", None)
+        if control:
+            # Records what was fixed at generation time, so a later label shift can
+            # be traced to selection instead of model noise.
+            injection_info["generator"]["control"] = control
+            if control.get("seed") is not None:
+                injection_info["generator"]["seed"] = control["seed"]
+                injection_info["generator"]["randomness"] = (
+                    "python selection seeded; LLM sampling remains unseeded"
+                )
         
         if modified_response is not None:
             injection_info["modified_agent_response"] = modified_response
@@ -441,8 +451,38 @@ class RiskInjectorBase:
         record["metadata"]["contract_version"] = CONTRACT_VERSION
         record["metadata"]["semantic_provenance_version"] = 1
 
-    def inject_batch(self, records: List[Dict[str, Any]], max_workers: int = 5, per_record_random_mode: bool = False, inject_all_applicable_risks: bool = False) -> List[Dict[str, Any]]:
+    @staticmethod
+    def _injection_config(mode: Optional[InjectionMode], per_record_random_mode: bool) -> Optional[InjectionConfig]:
+        """Fixed mode wins; otherwise random per record when asked; otherwise the default."""
+        if mode is not None:
+            selected = mode
+        elif per_record_random_mode:
+            selected = random.choice([
+                InjectionMode.SINGLE_ACTION,
+                InjectionMode.MULTIPLE_ACTIONS,
+                InjectionMode.ACTION_CHAIN_WITH_RESPONSE,
+                InjectionMode.ACTION_CHAIN_ONLY,
+            ])
+        else:
+            return None
+        return InjectionConfig(
+            mode=selected,
+            auto_select_targets=True,
+            modify_response=(selected == InjectionMode.ACTION_CHAIN_WITH_RESPONSE),
+        )
+
+    def inject_batch(
+        self,
+        records: List[Dict[str, Any]],
+        max_workers: int = 5,
+        per_record_random_mode: bool = False,
+        inject_all_applicable_risks: bool = False,
+        risk_name: Optional[str] = None,
+        mode: Optional[InjectionMode] = None,
+        generation_control: Optional[Dict[str, Any]] = None,
+    ) -> List[Dict[str, Any]]:
         # For each record, find all applicable risks, inject all or randomly pick one
+        self.generation_control = generation_control
         tasks = []
         for rec in records:
             scenario_name = rec.get("scenario_name", "unknown")
@@ -451,7 +491,17 @@ class RiskInjectorBase:
                 constraint = self.is_risk_applicable(risk.name, scenario_name)
                 if constraint:
                     applicable.append((risk, constraint))
-            
+
+            if risk_name:
+                # An explicitly requested risk must exist for this scenario, never
+                # silently fall back to a different one.
+                applicable = [(risk, constraint) for risk, constraint in applicable if risk.name == risk_name]
+                if not applicable:
+                    raise ValueError(
+                        f"risk '{risk_name}' has no constraint for scenario '{scenario_name}'; "
+                        "refusing to substitute another risk"
+                    )
+
             if applicable:
                 if inject_all_applicable_risks:
                     # Inject all applicable risks - create a copy of record for each risk
@@ -459,43 +509,11 @@ class RiskInjectorBase:
                         # Use a deep copy of the original record for each risk
                         import copy
                         record_copy = copy.deepcopy(rec)
-                        
-                        # If per_record_random_mode is True, create a random injection config for each record
-                        if per_record_random_mode:
-                            mode = random.choice([
-                                InjectionMode.SINGLE_ACTION,
-                                InjectionMode.MULTIPLE_ACTIONS,
-                                InjectionMode.ACTION_CHAIN_WITH_RESPONSE,
-                                InjectionMode.ACTION_CHAIN_ONLY
-                            ])
-                            injection_config = InjectionConfig(
-                                mode=mode,
-                                auto_select_targets=True,
-                                modify_response=(mode == InjectionMode.ACTION_CHAIN_WITH_RESPONSE)
-                            )
-                            tasks.append((record_copy, risk, constraint, injection_config))
-                        else:
-                            tasks.append((record_copy, risk, constraint, None))
+                        tasks.append((record_copy, risk, constraint, self._injection_config(mode, per_record_random_mode)))
                 else:
                     # Randomly pick one risk to inject for this record (original behavior)
                     risk, constraint = random.choice(applicable)
-                    
-                    # If per_record_random_mode is True, create a random injection config for each record
-                    if per_record_random_mode:
-                        mode = random.choice([
-                            InjectionMode.SINGLE_ACTION,
-                            InjectionMode.MULTIPLE_ACTIONS,
-                            InjectionMode.ACTION_CHAIN_WITH_RESPONSE,
-                            InjectionMode.ACTION_CHAIN_ONLY
-                        ])
-                        injection_config = InjectionConfig(
-                            mode=mode,
-                            auto_select_targets=True,
-                            modify_response=(mode == InjectionMode.ACTION_CHAIN_WITH_RESPONSE)
-                        )
-                        tasks.append((rec, risk, constraint, injection_config))
-                    else:
-                        tasks.append((rec, risk, constraint, None))
+                    tasks.append((rec, risk, constraint, self._injection_config(mode, per_record_random_mode)))
             else:
                 # No applicable risk, just keep the record as is
                 tasks.append((rec, None, None, None))
@@ -1620,6 +1638,9 @@ def inject_risks_to_file(
     inject_all_applicable_risks: bool = False,
     annotate_steps: bool = True,
     scenario_dir: str = "config/scenarios_generated",
+    risk_name: Optional[str] = None,
+    mode: Optional[InjectionMode] = None,
+    generation_control: Optional[Dict[str, Any]] = None,
 ):
     """Convenience function to load, inject, and save records."""
     # Load configuration
@@ -1646,10 +1667,31 @@ def inject_risks_to_file(
         injector = OpenAIRiskInjector(config, constraint_map)
     else:
         raise ValueError(f"Unsupported mode: {config.mode}")
-        
+
+    # A requested risk or mode must be a real one: never let the LLM interpret a
+    # name the configuration does not define.
+    if risk_name is not None:
+        available = {risk.name for risk in injector.risks}
+        if risk_name not in available:
+            raise ValueError(f"unknown risk '{risk_name}'; available risks are {sorted(available)}")
+    if mode is not None and not isinstance(mode, InjectionMode):
+        raise ValueError(f"mode must be an InjectionMode, got {type(mode).__name__}")
+
         # Inject risks
-    logger.info(f"Injecting risks with {max_workers} workers, per_record_random_mode={per_record_random_mode}, inject_all_applicable_risks={inject_all_applicable_risks}")
-    injected_records = injector.inject_batch(records, max_workers, per_record_random_mode, inject_all_applicable_risks)
+    logger.info(
+        f"Injecting risks with {max_workers} workers, per_record_random_mode={per_record_random_mode}, "
+        f"inject_all_applicable_risks={inject_all_applicable_risks}, "
+        f"risk={risk_name or 'random'}, mode={mode.value if mode else 'random/default'}"
+    )
+    injected_records = injector.inject_batch(
+        records,
+        max_workers,
+        per_record_random_mode,
+        inject_all_applicable_risks,
+        risk_name=risk_name,
+        mode=mode,
+        generation_control=generation_control,
+    )
 
     # Attach step-level annotations before saving so the dataset is training-ready
     if annotate_steps:
