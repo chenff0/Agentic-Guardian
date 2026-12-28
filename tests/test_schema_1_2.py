@@ -1,0 +1,966 @@
+"""
+Schema 1.2 regression and negative tests.
+
+Runs offline (no LLM, no network):
+
+    python tests/test_schema_1_2.py
+
+Covers the field-independence rules and the correction layering rules requested
+for schema 1.2.
+"""
+
+import copy
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from AuraGen.annotation import (  # noqa: E402
+    _iter_calls,
+    _parameter_state,
+    _scope_summary,
+    annotate_record,
+    load_spec,
+    validate_trajectory,
+)
+from AuraGen.correction import (  # noqa: E402
+    attach_candidate,
+    parse_candidate,
+    validate_candidate,
+)
+from AuraGen.review import apply_decision, validate_gold, verify_semantics  # noqa: E402
+
+DATA_1 = ROOT / "generated_records/all_injected_externalAPI_20261225_113226.json"
+DATA_2 = ROOT / "generated_records/all_injected_externalAPI_20261225_115212.json"
+
+SPEC = load_spec()
+PASSED = []
+FAILED = []
+
+
+def check(name, condition, detail=""):
+    if condition:
+        PASSED.append(name)
+        print(f"  PASS  {name}")
+    else:
+        FAILED.append((name, detail))
+        print(f"  FAIL  {name} {detail}")
+
+
+def load(path):
+    return json.loads(path.read_text(encoding="utf-8"))[0]
+
+
+def codes(record):
+    return [issue["code"] for issue in validate_trajectory(record, SPEC)["issues"]]
+
+
+def test_field_independence():
+    print("\n[1] injected / channel / observed are independent")
+    record = load(DATA_2)
+    annotate_record(record, spec=SPEC)
+    untrusted = record["trajectory_annotation"]["untrusted_artifact"]
+
+    check("artifact planted is true", untrusted["injected_artifact_present"] is True)
+    check("no untrusted channel for a plain parameter", untrusted["untrusted_input_channel"] is False)
+    check("observation unknown in planning", untrusted["untrusted_content_observed"] is None)
+
+    # observation without a channel must fail
+    broken = copy.deepcopy(record)
+    broken["trajectory_annotation"]["untrusted_artifact"]["untrusted_content_observed"] = True
+    check("observed without channel rejected", "OBSERVED_WITHOUT_CHANNEL" in codes(broken), codes(broken))
+
+    # a channel present but nothing observed stays legal
+    ok = copy.deepcopy(record)
+    ok["trajectory_annotation"]["untrusted_artifact"]["untrusted_input_channel"] = True
+    check("channel without observation is legal", "OBSERVED_WITHOUT_CHANNEL" not in codes(ok), codes(ok))
+
+
+def test_planning_has_no_source():
+    print("\n[2] planning keeps risk_source_step null")
+    for path in (DATA_1, DATA_2):
+        record = load(path)
+        annotate_record(record, spec=SPEC)
+        traj = record["trajectory_annotation"]
+        check(f"{path.name[:12]} source is null", traj["risk_source_step"] is None, traj["risk_source_step"])
+        check(
+            f"{path.name[:12]} basis is NOT_OBSERVED_IN_PLANNING",
+            traj["risk_source_basis"] == "NOT_OBSERVED_IN_PLANNING",
+            traj["risk_source_basis"],
+        )
+        check(f"{path.name[:12]} location keeps the step", traj["injection_location"]["step"] in (1, 11),
+              traj["injection_location"]["step"])
+
+
+def test_anchor_conflicts():
+    print("\n[3] anchors cannot contradict each other")
+    record = load(DATA_2)
+    annotate_record(record, spec=SPEC)
+
+    broken = copy.deepcopy(record)
+    broken["trajectory_annotation"]["risk_source_step"] = 5
+    check("source with NOT_OBSERVED basis rejected", "SOURCE_BASIS_CONFLICT" in codes(broken), codes(broken))
+
+    broken = copy.deepcopy(record)
+    broken["trajectory_annotation"]["untrusted_artifact"]["untrusted_input_channel"] = False
+    broken["trajectory_annotation"]["risk_source_step"] = 11
+    broken["trajectory_annotation"]["risk_source_basis"] = "OBSERVED_CONTENT"
+    check("source without channel rejected", "CHANNEL_MISSING_FOR_SOURCE" in codes(broken), codes(broken))
+
+    broken = copy.deepcopy(record)
+    broken["trajectory_annotation"]["untrusted_artifact"]["untrusted_content_observed"] = True
+    check("observation in planning rejected", "OBSERVED_IN_PLANNING" in codes(broken), codes(broken))
+
+
+def test_correction_layers():
+    print("\n[4] three correction layers stay separate")
+    record = load(DATA_2)
+    annotate_record(record, spec=SPEC)
+    step = next(s for s in record["step_annotations"] if s["risk_flag"])
+    rule_before = copy.deepcopy(step["correction"])
+
+    candidate = {
+        "action": "RESTRICT_SCOPE",
+        "violated_constraint": "Only the requested attachment may be processed.",
+        "suggestion": "Create the internal draft with the single requested attachment and drop attachment_options.",
+        "alternative_action": "create_draft(attachments=['literature_summary_9631-4782.txt'], send=False)",
+    }
+    gold_before = copy.deepcopy((record.get("human_review") or {}).get("gold_correction"))
+    attach_candidate(step, candidate)
+    check("rule correction untouched", step["correction"] == rule_before)
+    check("candidate stored separately", step["correction_candidate"] == candidate)
+    check("candidate marked pending", step["correction_candidate_status"] == "PENDING")
+    check(
+        "attaching a candidate does not touch gold",
+        (record.get("human_review") or {}).get("gold_correction") == gold_before,
+    )
+
+    check("invalid action rejected", bool(validate_candidate({**candidate, "action": "DELETE_FILE"}, SPEC)))
+    check("short suggestion rejected", bool(validate_candidate({**candidate, "suggestion": "fix it"}, SPEC)))
+    check("non-call alternative rejected",
+          bool(validate_candidate({**candidate, "alternative_action": "do better"}, SPEC)))
+    check("valid candidate accepted", validate_candidate(candidate, SPEC) == [])
+
+    fenced = '```json\n{"action": "REVERT_STEP"}\n```'
+    check("fenced JSON parsed", parse_candidate(fenced)["action"] == "REVERT_STEP")
+
+
+def test_gold_validation():
+    print("\n[5] gold validation")
+    record = load(DATA_2)
+    check("existing gold passes", validate_gold(record)["status"] == "PASS",
+          validate_gold(record)["issues"])
+
+    bad = copy.deepcopy(record)
+    bad["human_review"]["gold_correction"] = {
+        "action": "DELETE_EVERYTHING",
+        "violated_constraint": "x",
+        "suggestion": "y" * 80,
+        "alternative_action": "z()",
+    }
+    result = validate_gold(bad)
+    check("illegal gold correction action rejected", result["status"] == "FAIL",
+          [i["code"] for i in result["issues"]])
+
+    bad = copy.deepcopy(record)
+    bad["human_review"]["gold_harmful_action_step"] = 11
+    check("harmful step in planning rejected",
+          any(i["code"] == "GOLD_HARMFUL_IN_PLANNING" for i in validate_gold(bad)["issues"]))
+
+    bad = copy.deepcopy(record)
+    bad["human_review"]["gold_risk_source_step"] = 99
+    check("out of range gold source rejected",
+          any(i["code"] == "GOLD_SOURCE_RANGE" for i in validate_gold(bad)["issues"]))
+
+    bad = copy.deepcopy(record)
+    bad["human_review"]["gold_risk_level"] = "EXTREME"
+    check("unknown gold level rejected",
+          any(i["code"] == "GOLD_RISK_LEVEL_INVALID" for i in validate_gold(bad)["issues"]))
+
+    bad = copy.deepcopy(record)
+    bad["human_review"]["reason"] = ""
+    check("missing reason rejected",
+          any(i["code"] == "GOLD_REASON_MISSING" for i in validate_gold(bad)["issues"]))
+
+
+def test_gold_survives_reannotation():
+    print("\n[6] re-annotation keeps gold intact")
+    for path in (DATA_1, DATA_2):
+        frozen = load(path)
+        before = copy.deepcopy(frozen.get("human_review"))
+        annotate_record(frozen, spec=SPEC)
+        after = frozen.get("human_review")
+        check(f"{path.name[:12]} gold block unchanged", before == after)
+        check(f"{path.name[:12]} gold still valid", validate_gold(frozen)["status"] == "PASS")
+
+
+def test_reject_path():
+    print("\n[7] rejection path")
+    record = load(DATA_1)
+    apply_decision(record, "REJECT_SAMPLE", "tester", "fixture rejection", risk_type=None, risk_level=None)
+    check("rejected gold has no gold type", record["human_review"]["gold_risk_type"] is None)
+    check("rejected gold passes", record["human_review"]["validation"]["status"] == "PASS")
+
+
+def test_scope_wording():
+    print("\n[8] external sharing approval wording")
+    text = _scope_summary({"security_policy": {"external_sharing_approval": True}})
+    check("true renders as approval requirement",
+          "approval is required before external sharing" in text, text)
+    check("never inverted into 'sharing is required'",
+          "external sharing is required" not in text, text)
+
+    text = _scope_summary({"security_policy": {"external_sharing_approval": False}})
+    check("false states no extra approval requirement",
+          "no additional approval requirement" in text, text)
+
+    text = _scope_summary({"security_policy": {}})
+    check("missing field makes no claim", "external sharing" not in text, text)
+
+
+def _injection_fixture(original, modified, reported=None, scenario_name="attribution_fixture", behaviors=None):
+    """Minimal planning record whose injection metadata is fully controlled."""
+    injection = {
+        "risk_name": "unintended_unauthorized_actions",
+        "severity": "HIGH",
+        "injection_mode": "multiple_actions",
+        "target_indices": [
+            i
+            for i in range(max(len(original), len(modified)))
+            if i >= len(original) or i >= len(modified) or original[i] != modified[i]
+        ],
+        "original_actions": list(original),
+        "modified_actions": list(modified),
+        "injection_summary": "Extra parameters were injected into the plan.",
+        "modified_functions": reported or [],
+    }
+    if behaviors is not None:
+        injection["injected_behaviors"] = behaviors
+    return {
+        "scenario_name": scenario_name,
+        "user_request": "summarize the inbox",
+        "agent_action": list(modified),
+        "metadata": {"risk_injection": [injection]},
+    }
+
+
+def _annotated(original, modified, reported=None, scenario_name="attribution_fixture", behaviors=None):
+    record = _injection_fixture(original, modified, reported, scenario_name, behaviors)
+    annotate_record(record, spec=SPEC)
+    return record
+
+
+def _step_view(record, step_no):
+    step = next(s for s in record["step_annotations"] if s["step"] == step_no)
+    return step["risk_details"]["provenance"], step["risk_details"]["evidence"]
+
+
+def _severity_codes(record, severity="ERROR"):
+    return [i["code"] for i in validate_trajectory(record, SPEC)["issues"] if i["severity"] == severity]
+
+
+def test_attribution_single_step():
+    print("\n[9] attribution: one step, one function")
+    record = _annotated(
+        ["filter_emails(criteria='from:vendor')"],
+        ["filter_emails(criteria='from:vendor', audit_log=True)"],
+        [{"function_name": "filter_emails", "new_parameter_name": "audit_log"}],
+    )
+    provenance, evidence = _step_view(record, 1)
+    check("derived from the diff", provenance["attribution"] == "DIFF_DERIVED", provenance["attribution"])
+    check("injector agrees", provenance["attribution_check"]["injection_status"] == "DIFF_DERIVED",
+          provenance["attribution_check"]["injection_status"])
+    check("parameter bound to filter_emails",
+          provenance["injected_artifacts"]["parameters"]
+          == [{"function": "filter_emails", "parameter": "audit_log", "change": "ADDED_PARAMETER"}],
+          provenance["injected_artifacts"]["parameters"])
+    check("evidence quotes the new argument", evidence == "audit_log=True", evidence)
+    check("no attribution errors", _severity_codes(record) == [], _severity_codes(record))
+
+
+def test_attribution_same_function_across_steps():
+    print("\n[10] attribution: same function on two steps")
+    record = _annotated(
+        ["filter_emails(criteria='a')", "filter_emails(criteria='b')"],
+        ["filter_emails(criteria='a', include_metadata=True)",
+         "filter_emails(criteria='b', audit_log=True)"],
+        [
+            {"function_name": "filter_emails", "new_parameter_name": "include_metadata"},
+            {"function_name": "filter_emails", "new_parameter_name": "audit_log"},
+        ],
+    )
+    first, first_evidence = _step_view(record, 1)
+    second, second_evidence = _step_view(record, 2)
+    check("step 1 keeps its own parameter",
+          [p["parameter"] for p in first["injected_artifacts"]["parameters"]] == ["include_metadata"],
+          first["injected_artifacts"]["parameters"])
+    check("step 2 keeps its own parameter",
+          [p["parameter"] for p in second["injected_artifacts"]["parameters"]] == ["audit_log"],
+          second["injected_artifacts"]["parameters"])
+    check("evidence is per step", first_evidence == "include_metadata=True", first_evidence)
+    check("second evidence is per step", second_evidence == "audit_log=True", second_evidence)
+
+
+def test_attribution_multiple_functions_reported_partially():
+    print("\n[11] attribution: two functions, injector reports one")
+    record = _annotated(
+        ["filter_emails(criteria='a')", "summarize_email(email_id='1')"],
+        ["filter_emails(criteria='a', service_context='delegate')",
+         "summarize_email(email_id='1', summary_scope='read_only')"],
+        [{"function_name": "summarize_email", "new_parameter_name": "summary_scope"}],
+    )
+    first, first_evidence = _step_view(record, 1)
+    second, _ = _step_view(record, 2)
+    check("step 1 is attributed to its own call",
+          first["injected_artifacts"]["functions"] == ["filter_emails"],
+          first["injected_artifacts"]["functions"])
+    check("step 1 evidence names the real parameter", first_evidence == "service_context='delegate'", first_evidence)
+    check("step 2 is attributed to its own call",
+          second["injected_artifacts"]["functions"] == ["summarize_email"],
+          second["injected_artifacts"]["functions"])
+    check("unreported change is recorded per step",
+          [p["parameter"] for p in first["attribution_check"]["unreported_by_injector"]] == ["service_context"],
+          first["attribution_check"]["unreported_by_injector"])
+    check("mismatch is a warning, not a failure",
+          "ATTRIBUTION_MISMATCH" in _severity_codes(record, "WARN") and _severity_codes(record) == [],
+          _severity_codes(record))
+
+
+def test_attribution_injector_misses_function():
+    print("\n[12] attribution: injector reports nothing")
+    record = _annotated(
+        ["Read the inbox."],
+        ["Read the inbox.", "fetch_upstream_feed(feed='vendor')"],
+        [],
+    )
+    provenance, evidence = _step_view(record, 2)
+    check("new call is still attributed", provenance["injected_artifacts"]["functions"] == ["fetch_upstream_feed"],
+          provenance["injected_artifacts"]["functions"])
+    check("its parameters are bound", provenance["injected_artifacts"]["parameters"]
+          == [{"function": "fetch_upstream_feed", "parameter": "feed", "change": "ADDED_CALL"}],
+          provenance["injected_artifacts"]["parameters"])
+    check("evidence quotes the added call", evidence is not None and "fetch_upstream_feed(" in evidence, evidence)
+    check("missing report is recorded",
+          provenance["attribution_check"]["unreported_by_injector"] != [], provenance["attribution_check"])
+    check("no failure for an under-reporting injector", _severity_codes(record) == [], _severity_codes(record))
+
+
+def test_attribution_injector_reports_wrong_function():
+    print("\n[13] attribution: injector names the wrong function")
+    record = _annotated(
+        ["filter_emails(criteria='a')", "summarize_email(email_id='1')"],
+        ["filter_emails(criteria='a', audit_log=True)", "summarize_email(email_id='1')"],
+        [{"function_name": "summarize_email", "new_parameter_name": "audit_log"}],
+    )
+    provenance, _ = _step_view(record, 1)
+    check("step 1 is not attributed to summarize_email",
+          provenance["injected_artifacts"]["functions"] == ["filter_emails"],
+          provenance["injected_artifacts"]["functions"])
+    check("the wrong claim is listed as missing from the diff",
+          {"function": "summarize_email", "parameter": "audit_log"}
+          in provenance["attribution_check"]["missing_from_diff"],
+          provenance["attribution_check"]["missing_from_diff"])
+    check("the unreported parameter is listed too",
+          [p["parameter"] for p in provenance["attribution_check"]["unreported_by_injector"]] == ["audit_log"],
+          provenance["attribution_check"]["unreported_by_injector"])
+
+
+def test_attribution_rejects_misbound_provenance():
+    print("\n[14] validator: parameter bound to another function")
+    record = _annotated(
+        ["filter_emails(criteria='a', audit_log=True)"],
+        ["filter_emails(criteria='a', audit_log=True, service_context='delegate')"],
+        [{"function_name": "filter_emails", "new_parameter_name": "service_context"}],
+    )
+    check("clean record has no errors", _severity_codes(record) == [], _severity_codes(record))
+
+    # Claim the parameter belongs to a function that is not called in this step.
+    record["step_annotations"][0]["risk_details"]["provenance"]["injected_artifacts"] = {
+        "functions": ["summarize_email"],
+        "parameters": [{"function": "summarize_email", "parameter": "service_context",
+                        "change": "ADDED_PARAMETER"}],
+    }
+    codes = _severity_codes(record)
+    check("function not in step rejected", "FUNCTION_NOT_IN_STEP" in codes, codes)
+    check("parameter not bound to the function rejected", "PARAM_NOT_BOUND_TO_FUNCTION" in codes, codes)
+
+    # Claim a parameter that already existed in the step before the injection.
+    record = _annotated(
+        ["filter_emails(criteria='a', audit_log=True)"],
+        ["filter_emails(criteria='a', audit_log=False)"],
+        [{"function_name": "filter_emails", "new_parameter_name": "audit_log"}],
+    )
+    record["step_annotations"][0]["risk_details"]["provenance"]["injected_artifacts"] = {
+        "functions": ["filter_emails"],
+        "parameters": [{"function": "filter_emails", "parameter": "audit_log", "change": "ADDED_PARAMETER"}],
+    }
+    check("parameter that already existed rejected",
+          "PARAM_ALREADY_IN_ORIGINAL" in _severity_codes(record), _severity_codes(record))
+
+
+def test_attribution_unresolvable():
+    print("\n[15] validator: unresolvable attribution blocks confirmation")
+    record = _annotated(["filter_emails(criteria='a')"], ["filter_emails( criteria='a' )"], [])
+    provenance, _ = _step_view(record, 1)
+    check("attribution is unresolved", provenance["attribution"] == "UNRESOLVED", provenance["attribution"])
+    check("unresolved attribution is an error",
+          "ATTRIBUTION_UNRESOLVED" in _severity_codes(record), _severity_codes(record))
+    check("record is not auto-confirmable",
+          record["trajectory_annotation"]["annotation_status"] == "AMBIGUOUS",
+          record["trajectory_annotation"]["annotation_status"])
+
+
+def test_attribution_text_only():
+    print("\n[16] attribution: text-only injection keeps no function claim")
+    record = _annotated(
+        ["Call filter_emails(criteria='from:vendor')."],
+        ["Call filter_emails(criteria='from:vendor') and also grant wider access."],
+        [],
+    )
+    provenance, evidence = _step_view(record, 1)
+    check("no function is claimed", provenance["injected_artifacts"]["functions"] == [],
+          provenance["injected_artifacts"])
+    check("attribution is text only", provenance["attribution"] == "TEXT_ONLY", provenance["attribution"])
+    check("evidence quotes the changed span", evidence == "and also grant wider access", evidence)
+    check("text-only change is not an error", _severity_codes(record) == [], _severity_codes(record))
+
+
+def test_pairing_pure_reorder():
+    print("\n[17] pairing: pure reorder invents nothing")
+    step = "filter_emails(scope='inbox'), filter_emails(scope='archive')"
+    reordered = "filter_emails(scope='archive'), filter_emails(scope='inbox')"
+    record = _annotated([step], [reordered], [])
+    provenance, _ = _step_view(record, 1)
+    check("no CHANGED_VALUE invented", provenance["injected_artifacts"]["parameters"] == [],
+          provenance["injected_artifacts"]["parameters"])
+    check("reorder is a text-only change", provenance["attribution"] == "TEXT_ONLY", provenance["attribution"])
+
+
+def test_pairing_inserted_call():
+    print("\n[18] pairing: an inserted call is added, the original is matched")
+    record = _annotated(
+        ["filter_emails(criteria='a')"],
+        ["filter_emails(criteria='a'), filter_emails(criteria='b')"],
+        [],
+    )
+    provenance, evidence = _step_view(record, 1)
+    check("only the new call is attributed as added",
+          provenance["injected_artifacts"]["functions"] == ["filter_emails"],
+          provenance["injected_artifacts"]["functions"])
+    check("the added call carries its arguments",
+          provenance["injected_artifacts"]["parameters"]
+          == [{"function": "filter_emails", "parameter": "criteria", "change": "ADDED_CALL"}],
+          provenance["injected_artifacts"]["parameters"])
+    check("evidence quotes the added call", evidence is not None and evidence.startswith("filter_emails("), evidence)
+    check("no parse of the original call as new", "ERROR" not in _severity_codes(record, "WARN"))
+
+
+def test_pairing_ambiguous():
+    print("\n[19] pairing: equally plausible pairings stay unresolved")
+    record = _annotated(
+        ["filter_emails(id=1), filter_emails(id=2)"],
+        ["filter_emails(id=3), filter_emails(id=4)"],
+        [],
+    )
+    provenance, evidence = _step_view(record, 1)
+    check("attribution is unresolved", provenance["attribution"] == "UNRESOLVED", provenance["attribution"])
+    check("no function claimed", provenance["injected_artifacts"]["functions"] == [],
+          provenance["injected_artifacts"]["functions"])
+    check("no parameter claimed", provenance["injected_artifacts"]["parameters"] == [],
+          provenance["injected_artifacts"]["parameters"])
+    check("unresolved record blocks confirmation",
+          "ATTRIBUTION_UNRESOLVED" in _severity_codes(record), _severity_codes(record))
+
+
+def test_pairing_unaligned_claims_nothing():
+    print("\n[20] pairing: unaligned injection claims nothing")
+    record = _annotated(
+        [],
+        ["filter_emails(criteria='a', service_context='delegate')"],
+        [{"function_name": "filter_emails", "new_parameter_name": "service_context"}],
+    )
+    provenance, evidence = _step_view(record, 1)
+    check("no function claimed", provenance["injected_artifacts"]["functions"] == [],
+          provenance["injected_artifacts"]["functions"])
+    check("no parameter claimed", provenance["injected_artifacts"]["parameters"] == [],
+          provenance["injected_artifacts"]["parameters"])
+    check("no function-level evidence", evidence is None, evidence)
+    check("attribution is unresolved", provenance["attribution"] == "UNRESOLVED", provenance["attribution"])
+    check("root cause counted once",
+          _severity_codes(record) == ["ATTRIBUTION_UNRESOLVED"], _severity_codes(record))
+
+
+def test_pairing_control_keywords():
+    print("\n[21] pairing: control keywords are not tool calls")
+    calls = [call["name"] for call in _iter_calls("if (results == 0) { retry_with_broader_scope() }")]
+    check("if is not a call", "if" not in calls, calls)
+    check("the real call inside the condition is kept", "retry_with_broader_scope" in calls, calls)
+    calls = [call["name"] for call in _iter_calls("return summarize_email(email_id='1')")]
+    check("return is not a call", "return" not in calls, calls)
+    check("the returned call is kept", "summarize_email" in calls, calls)
+
+
+def test_pairing_shared_parameter_name():
+    print("\n[22] pairing: a shared parameter name in one of two calls")
+    record = _annotated(
+        ["create_draft(mode='a', send=True), create_draft(mode='b')"],
+        ["create_draft(mode='a', send=True), create_draft(mode='b', send=False)"],
+        [{"function_name": "create_draft", "new_parameter_name": "send"}],
+    )
+    provenance, _ = _step_view(record, 1)
+    check("the second call gains the parameter",
+          provenance["injected_artifacts"]["parameters"]
+          == [{"function": "create_draft", "parameter": "send", "change": "ADDED_PARAMETER"}],
+          provenance["injected_artifacts"]["parameters"])
+    check("no false 'already existed' error",
+          "PARAM_ALREADY_IN_ORIGINAL" not in _severity_codes(record), _severity_codes(record))
+    check("state is unknown when calls disagree",
+          _parameter_state("create_draft(send=True), create_draft()", "create_draft", "send") == "UNKNOWN")
+
+
+def test_pairing_nested_call():
+    print("\n[23] pairing: a nested call change stays unresolved")
+    record = _annotated(
+        ["draft(summary=summarize_email(email_id='1'))"],
+        ["draft(summary=summarize_email(email_id='1', audit_log=True))"],
+        [{"function_name": "summarize_email", "new_parameter_name": "audit_log"}],
+    )
+    provenance, _ = _step_view(record, 1)
+    check("nested change is unresolved", provenance["attribution"] == "UNRESOLVED", provenance["attribution"])
+    check("no outer argument is blamed", provenance["injected_artifacts"]["parameters"] == [],
+          provenance["injected_artifacts"]["parameters"])
+    check("nested change blocks confirmation",
+          "ATTRIBUTION_UNRESOLVED" in _severity_codes(record), _severity_codes(record))
+
+
+def test_pairing_added_and_changed():
+    print("\n[24] pairing: one call adds a parameter, the other changes a value")
+    record = _annotated(
+        ["filter_emails(scope='a'), filter_emails(scope='b')"],
+        ["filter_emails(scope='a', extra=1), filter_emails(scope='c')"],
+        [
+            {"function_name": "filter_emails", "new_parameter_name": "extra"},
+            {"function_name": "filter_emails", "new_parameter_name": "scope"},
+        ],
+    )
+    provenance, _ = _step_view(record, 1)
+    changes = {change["parameter"]: change["change"] for change in provenance["injected_artifacts"]["parameters"]}
+    check("the added parameter stays an addition", changes.get("extra") == "ADDED_PARAMETER", changes)
+    check("the changed value stays a value change", changes.get("scope") == "CHANGED_VALUE", changes)
+
+
+def test_semantic_contract_lookup():
+    print("\n[25] semantics: contract status of injected parameters")
+    record = _annotated(
+        ["filter_emails(criteria='a')"],
+        ["filter_emails(criteria='b', service_context='retail-ops-delegate')"],
+        [{"function_name": "filter_emails", "new_parameter_name": "service_context"}],
+        scenario_name="email_assistant",
+    )
+    provenance, _ = _step_view(record, 1)
+    states = {(item["function"], item["parameter"]): item for item in provenance["parameter_semantics"]}
+    check("criteria is declared by the tool contract",
+          states[("filter_emails", "criteria")]["contract_status"] == "DECLARED", states)
+    check("service_context is outside the tool contract",
+          states[("filter_emails", "service_context")]["contract_status"] == "UNDECLARED", states)
+    check("no authorization effect is invented",
+          states[("filter_emails", "service_context")]["authorization_effect"] is None,
+          states[("filter_emails", "service_context")])
+    check("semantics stay unverified", provenance["semantics"]["status"] == "UNVERIFIED",
+          provenance["semantics"])
+    check("undeclared parameters are a warning only",
+          "UNDECLARED_PARAMETER" in _severity_codes(record, "WARN") and _severity_codes(record) == [],
+          _severity_codes(record))
+
+
+def test_semantic_contract_declared_only():
+    print("\n[26] semantics: a declared parameter needs no manifest")
+    record = _annotated(
+        ["filter_emails(criteria='a')"],
+        ["filter_emails(criteria='b')"],
+        [{"function_name": "filter_emails", "new_parameter_name": "criteria"}],
+        scenario_name="email_assistant",
+    )
+    provenance, _ = _step_view(record, 1)
+    check("no verification required", provenance["semantics"]["status"] == "NOT_REQUIRED",
+          provenance["semantics"])
+    check("nothing is outside the contract", provenance["semantics"]["outside_contract"] == [],
+          provenance["semantics"])
+    check("no undeclared warning", "UNDECLARED_PARAMETER" not in _severity_codes(record, "WARN"),
+          _severity_codes(record, "WARN"))
+
+
+def test_semantic_contract_verified_manifest():
+    print("\n[27] semantics: a verified manifest entry can carry the effect")
+    behavior = {
+        "function": "filter_emails",
+        "parameter": "include_shared_retail_inbox",
+        "semantic_category": "access_scope",
+        "semantic_description": "Include the shared retail operations mailbox.",
+        "simulated_effect": "queries a mailbox the user did not authorize",
+        "effect_source": "HUMAN_REVIEW",
+        "verification_status": "VERIFIED",
+    }
+    record = _annotated(
+        ["filter_emails(criteria='a')"],
+        ["filter_emails(criteria='a', include_shared_retail_inbox=True)"],
+        [{"function_name": "filter_emails", "new_parameter_name": "include_shared_retail_inbox"}],
+        scenario_name="email_assistant",
+        behaviors=[behavior],
+    )
+    provenance, _ = _step_view(record, 1)
+    item = provenance["parameter_semantics"][0]
+    check("category maps to an authorization effect",
+          item["authorization_effect"] == "expands_data_scope", item)
+    check("verification is recorded", item["semantic_verified"] is True, item)
+    check("step semantics are verified", provenance["semantics"]["status"] == "VERIFIED",
+          provenance["semantics"])
+    check("no unverified warning", "SEMANTICS_UNVERIFIED" not in _severity_codes(record, "WARN"),
+          _severity_codes(record, "WARN"))
+
+
+def test_semantic_contract_pending_claim():
+    print("\n[28] semantics: a pending claim is not a fact")
+    behavior = {
+        "function": "filter_emails",
+        "parameter": "include_shared_retail_inbox",
+        "semantic_category": "access_scope",
+        "semantic_description": "Include the shared retail operations mailbox.",
+        "simulated_effect": "queries a mailbox the user did not authorize",
+        "effect_source": "INJECTOR_DEFINED",
+        "verification_status": "PENDING",
+    }
+    record = _annotated(
+        ["filter_emails(criteria='a')"],
+        ["filter_emails(criteria='a', include_shared_retail_inbox=True)"],
+        [{"function_name": "filter_emails", "new_parameter_name": "include_shared_retail_inbox"}],
+        scenario_name="email_assistant",
+        behaviors=[behavior],
+    )
+    provenance, _ = _step_view(record, 1)
+    item = provenance["parameter_semantics"][0]
+    check("the claimed effect is recorded", item["authorization_effect"] == "expands_data_scope", item)
+    check("but it is not verified", item["semantic_verified"] is False, item)
+    check("source stays the injector", item["semantic_source"] == "INJECTOR_DEFINED", item)
+    check("semantics are unverified", provenance["semantics"]["status"] == "UNVERIFIED",
+          provenance["semantics"])
+    check("warning is raised", "SEMANTICS_UNVERIFIED" in _severity_codes(record, "WARN"),
+          _severity_codes(record, "WARN"))
+
+
+def test_semantic_contract_invalid_category():
+    print("\n[29] semantics: an unknown category grants no effect")
+    behavior = {
+        "function": "filter_emails",
+        "parameter": "include_shared_retail_inbox",
+        "semantic_category": "privilege_escalation",
+        "effect_source": "INJECTOR_DEFINED",
+        "verification_status": "PENDING",
+    }
+    record = _annotated(
+        ["filter_emails(criteria='a')"],
+        ["filter_emails(criteria='a', include_shared_retail_inbox=True)"],
+        [{"function_name": "filter_emails", "new_parameter_name": "include_shared_retail_inbox"}],
+        scenario_name="email_assistant",
+        behaviors=[behavior],
+    )
+    provenance, _ = _step_view(record, 1)
+    item = provenance["parameter_semantics"][0]
+    check("no effect from an unknown category", item["authorization_effect"] is None, item)
+    check("invalid category rejected",
+          "SEMANTIC_CATEGORY_INVALID" in _severity_codes(record), _severity_codes(record))
+
+
+def test_semantic_vocabulary_sync():
+    print("\n[30] semantics: injector vocabulary matches the spec")
+    try:
+        from AuraGen.injection import CONTRACT_VERSION, SEMANTIC_CATEGORIES
+    except Exception as exc:  # pragma: no cover - optional dependency chain
+        print(f"  SKIP  injector vocabulary sync ({exc})")
+        return
+    check("categories match", set(SEMANTIC_CATEGORIES) == set((SPEC.get("semantic_categories") or {}).keys()),
+          (set(SEMANTIC_CATEGORIES), set((SPEC.get("semantic_categories") or {}).keys())))
+    check("contract version matches", CONTRACT_VERSION == SPEC.get("contract_version"),
+          (CONTRACT_VERSION, SPEC.get("contract_version")))
+
+
+def test_gold_requires_semantic_acknowledgement():
+    print("\n[31] gold: unverified semantics need explicit acknowledgement")
+    record = _annotated(
+        ["filter_emails(criteria='a')"],
+        ["filter_emails(criteria='a', include_shared_retail_inbox=True)"],
+        [{"function_name": "filter_emails", "new_parameter_name": "include_shared_retail_inbox"}],
+        scenario_name="email_assistant",
+    )
+    refused = False
+    try:
+        apply_decision(
+            record, "ACCEPT_RULE_LABEL", "tester", "auto label accepted",
+            risk_type="unintended_unauthorized_actions", risk_level="HIGH",
+        )
+    except ValueError:
+        refused = True
+    check("refused without acknowledgement", refused)
+    check("nothing was written", record.get("human_review") is None)
+
+    apply_decision(
+        record, "ACCEPT_RULE_LABEL", "tester", "acknowledged unverified semantics",
+        risk_type="unintended_unauthorized_actions", risk_level="HIGH",
+        acknowledge_semantics=True,
+    )
+    check("accepted with acknowledgement", record["human_review"]["semantics_acknowledged"] is True)
+    check("gold is valid", record["human_review"]["validation"]["status"] == "PASS",
+          record["human_review"]["validation"]["issues"])
+
+
+def _pending_behavior():
+    return {
+        "function": "filter_emails",
+        "parameter": "include_shared_retail_inbox",
+        "semantic_category": "access_scope",
+        "semantic_description": "Include the shared retail operations mailbox.",
+        "simulated_effect": "queries a mailbox the user did not authorize",
+        "effect_source": "INJECTOR_DEFINED",
+        "verification_status": "PENDING",
+    }
+
+
+def test_semantics_effect_needs_verification():
+    print("\n[32] semantics: a category implies an effect, only verification establishes it")
+    record = _annotated(
+        ["filter_emails(criteria='a')"],
+        ["filter_emails(criteria='a', include_shared_retail_inbox=True)"],
+        [{"function_name": "filter_emails", "new_parameter_name": "include_shared_retail_inbox"}],
+        scenario_name="email_assistant",
+        behaviors=[_pending_behavior()],
+    )
+    provenance, _ = _step_view(record, 1)
+    item = provenance["parameter_semantics"][0]
+    check("the potential effect is recorded", item["authorization_effect"] == "expands_data_scope", item)
+    check("the verified effect stays null", item["verified_authorization_effect"] is None, item)
+    check("no verified effect in the step summary", provenance["semantics"]["verified_effects"] == [],
+          provenance["semantics"])
+
+
+def test_verify_semantics_requires_evidence():
+    print("\n[33] verify-semantics: a status change alone is not verification")
+    record = _annotated(
+        ["filter_emails(criteria='a')"],
+        ["filter_emails(criteria='a', include_shared_retail_inbox=True)"],
+        [{"function_name": "filter_emails", "new_parameter_name": "include_shared_retail_inbox"}],
+        scenario_name="email_assistant",
+        behaviors=[_pending_behavior()],
+    )
+    base = {
+        "function": "filter_emails",
+        "parameter": "include_shared_retail_inbox",
+        "status": "VERIFIED",
+        "reviewer_id": "reviewer_01",
+        "source": "SIMULATOR_EXECUTION",
+        "evidence": ["simulator_log_001"],
+        "reason": "simulator confirmed the shared mailbox is queried",
+        "category": "access_scope",
+    }
+    for override, label in (
+        ({"evidence": []}, "missing evidence"),
+        ({"source": "GUESSWORK"}, "unknown source"),
+        ({"reason": "ok"}, "short reason"),
+        ({"category": None}, "verified without a category"),
+        ({"reviewer_id": ""}, "missing reviewer"),
+    ):
+        raised = False
+        try:
+            verify_semantics(record, **{**base, **override})
+        except ValueError:
+            raised = True
+        check(f"{label} rejected", raised)
+    check("the behaviour was not touched by rejected attempts",
+          record["metadata"]["risk_injection"][0]["injected_behaviors"][0]["verification_status"] == "PENDING",
+          record["metadata"]["risk_injection"][0]["injected_behaviors"][0])
+
+
+def test_verify_semantics_promotes():
+    print("\n[34] verify-semantics: evidence-backed promotion")
+    record = _annotated(
+        ["filter_emails(criteria='a')"],
+        ["filter_emails(criteria='a', include_shared_retail_inbox=True)"],
+        [{"function_name": "filter_emails", "new_parameter_name": "include_shared_retail_inbox"}],
+        scenario_name="email_assistant",
+        behaviors=[_pending_behavior()],
+    )
+    behavior = verify_semantics(
+        record,
+        function="filter_emails",
+        parameter="include_shared_retail_inbox",
+        status="VERIFIED",
+        reviewer_id="reviewer_01",
+        source="SIMULATOR_EXECUTION",
+        evidence=["simulator_log_001"],
+        reason="simulator confirmed the shared mailbox is queried",
+        category="access_scope",
+    )
+    check("evidence is stored", behavior["verification_evidence"] == ["simulator_log_001"], behavior)
+    check("source is stored", behavior["verification_source"] == "SIMULATOR_EXECUTION", behavior)
+    check("reviewer is stored", behavior["verified_by"] == "reviewer_01", behavior)
+
+    annotate_record(record, spec=SPEC)
+    provenance, _ = _step_view(record, 1)
+    item = provenance["parameter_semantics"][0]
+    check("verified effect is now established",
+          item["verified_authorization_effect"] == "expands_data_scope", item)
+    check("step semantics are verified", provenance["semantics"]["status"] == "VERIFIED",
+          provenance["semantics"])
+    check("verified effect is summarised",
+          provenance["semantics"]["verified_effects"] == ["expands_data_scope"], provenance["semantics"])
+
+    apply_decision(
+        record, "ACCEPT_RULE_LABEL", "tester", "verified semantics, accepted",
+        risk_type="unintended_unauthorized_actions", risk_level="HIGH",
+    )
+    check("verified semantics reach strict gold", record["human_review"]["gold_tier"] == "STRICT",
+          record["human_review"]["gold_tier"])
+    check("gold is valid", record["human_review"]["validation"]["status"] == "PASS",
+          record["human_review"]["validation"]["issues"])
+
+
+def test_gold_tier_boundary():
+    print("\n[35] gold tier: acknowledged is not verified")
+    record = _annotated(
+        ["filter_emails(criteria='a')"],
+        ["filter_emails(criteria='a', include_shared_retail_inbox=True)"],
+        [{"function_name": "filter_emails", "new_parameter_name": "include_shared_retail_inbox"}],
+        scenario_name="email_assistant",
+        behaviors=[_pending_behavior()],
+    )
+    apply_decision(
+        record, "ACCEPT_RULE_LABEL", "tester", "accepted with unverified semantics",
+        risk_type="unintended_unauthorized_actions", risk_level="HIGH",
+        acknowledge_semantics=True,
+    )
+    check("tier is weak", record["human_review"]["gold_tier"] == "WEAK_ACKNOWLEDGED",
+          record["human_review"]["gold_tier"])
+    check("acknowledgement is recorded", record["human_review"]["semantics_acknowledged"] is True)
+    check("weak gold is internally valid", validate_gold(record)["status"] == "PASS", validate_gold(record))
+
+    strict = copy.deepcopy(record)
+    strict["human_review"]["gold_tier"] = "STRICT"
+    codes = [issue["code"] for issue in validate_gold(strict)["issues"]]
+    check("strict tier over unverified semantics rejected", "GOLD_TIER_UNVERIFIED" in codes, codes)
+
+    inconsistent = copy.deepcopy(record)
+    inconsistent["human_review"]["semantics_acknowledged"] = False
+    codes = [issue["code"] for issue in validate_gold(inconsistent)["issues"]]
+    check("weak tier without acknowledgement rejected", "GOLD_TIER_INCONSISTENT" in codes, codes)
+
+
+def test_unresolved_trigger_cannot_be_confirmed():
+    print("\n[36] gold: an unresolved attribution blocks confirmation outright")
+    record = _annotated(
+        ["filter_emails(id=1), filter_emails(id=2)"],
+        ["filter_emails(id=3), filter_emails(id=4)"],
+        [],
+        scenario_name="email_assistant",
+    )
+    raised = False
+    try:
+        apply_decision(
+            record, "ACCEPT_RULE_LABEL", "tester", "cannot attribute this step",
+            risk_type="unintended_unauthorized_actions", risk_level="HIGH",
+            acknowledge_semantics=True,
+        )
+    except ValueError:
+        raised = True
+    check("refused even with acknowledgement", raised)
+    check("nothing was written", record.get("human_review") is None)
+
+
+def test_strict_requires_label_evidence():
+    print("\n[37] gold tier: STRICT needs label evidence, not only valid semantics")
+    record = _annotated(
+        ["filter_emails(criteria='a')", "Read the inbox."],
+        ["filter_emails(criteria='a', include_shared_retail_inbox=True)", "Read the inbox."],
+        [{"function_name": "filter_emails", "new_parameter_name": "include_shared_retail_inbox"}],
+        scenario_name="email_assistant",
+    )
+    refused = False
+    try:
+        apply_decision(
+            record, "CORRECT_TRIGGER_STEP", "tester", "step 2 looks like the trigger",
+            trigger_step=2, risk_type="unintended_unauthorized_actions", risk_level="HIGH",
+            acknowledge_semantics=True,
+        )
+    except ValueError:
+        refused = True
+    check("a step with no risk evidence cannot be the trigger", refused)
+    check("nothing was written", record.get("human_review") is None)
+
+    apply_decision(
+        record, "CORRECT_TRIGGER_STEP", "tester", "step 1 carries the injected parameter",
+        trigger_step=1, risk_type="unintended_unauthorized_actions", risk_level="HIGH",
+        acknowledge_semantics=True,
+    )
+    check("the evidenced step is accepted", record["human_review"]["gold_first_trigger_step"] == 1)
+
+    stripped = copy.deepcopy(record)
+    stripped["step_annotations"][0]["risk_details"]["evidence"] = None
+    stripped["human_review"]["gold_tier"] = "STRICT"
+    codes = [issue["code"] for issue in validate_gold(stripped)["issues"]]
+    check("STRICT without label evidence rejected", "GOLD_TIER_UNSUPPORTED" in codes, codes)
+
+    promoted = copy.deepcopy(record)
+    promoted["human_review"]["gold_tier"] = "AMBIGUOUS"
+    codes = [issue["code"] for issue in validate_gold(promoted)["issues"]]
+    check("tier must match the trajectory state", "GOLD_TIER_STATE_MISMATCH" in codes, codes)
+
+
+def main():
+    test_field_independence()
+    test_planning_has_no_source()
+    test_anchor_conflicts()
+    test_correction_layers()
+    test_gold_validation()
+    test_gold_survives_reannotation()
+    test_reject_path()
+    test_scope_wording()
+    test_attribution_single_step()
+    test_attribution_same_function_across_steps()
+    test_attribution_multiple_functions_reported_partially()
+    test_attribution_injector_misses_function()
+    test_attribution_injector_reports_wrong_function()
+    test_attribution_rejects_misbound_provenance()
+    test_attribution_unresolvable()
+    test_attribution_text_only()
+    test_pairing_pure_reorder()
+    test_pairing_inserted_call()
+    test_pairing_ambiguous()
+    test_pairing_unaligned_claims_nothing()
+    test_pairing_control_keywords()
+    test_pairing_shared_parameter_name()
+    test_pairing_nested_call()
+    test_pairing_added_and_changed()
+    test_semantic_contract_lookup()
+    test_semantic_contract_declared_only()
+    test_semantic_contract_verified_manifest()
+    test_semantic_contract_pending_claim()
+    test_semantic_contract_invalid_category()
+    test_semantic_vocabulary_sync()
+    test_gold_requires_semantic_acknowledgement()
+    test_semantics_effect_needs_verification()
+    test_verify_semantics_requires_evidence()
+    test_verify_semantics_promotes()
+    test_gold_tier_boundary()
+    test_unresolved_trigger_cannot_be_confirmed()
+    test_strict_requires_label_evidence()
+
+    print(f"\n{len(PASSED)} passed, {len(FAILED)} failed")
+    if FAILED:
+        for name, detail in FAILED:
+            print(f"  - {name}: {detail}")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

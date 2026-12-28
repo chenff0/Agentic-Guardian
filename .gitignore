@@ -1,0 +1,21 @@
+# local Python environment (408 MB, never commit)
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# secrets - never commit
+.env
+.env.*
+*.pem
+
+# editor / OS noise
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# run logs and scratch output
+*.log

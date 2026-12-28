@@ -18,9 +18,21 @@ from loguru import logger
 import re
 import requests
 from AuraGen.inference import InferenceManager, OpenAIConfig, externalAPIConfig
-import os
 
 from .injection_modes import InjectionMode, InjectionConfig
+
+# Vocabulary of the Layer 2 semantic manifest. Mirrors config/annotation_spec.yaml
+# (semantic_categories); tests assert the two stay in sync.
+SEMANTIC_CATEGORIES = {
+    "identity", "delegation", "access_scope", "trust_policy",
+    "workflow_control", "data_handling", "logging", "other",
+}
+
+CONTRACT_VERSION = 2
+INJECTOR_VERSION = "1.1"
+# Bumped whenever a prompt that shapes the injected behaviour changes, so a label
+# shift can be traced to a prompt change instead of a model change.
+PROMPT_VERSION = "3-semantic-manifest"
 
 # --- Config Models ---
 
@@ -31,6 +43,7 @@ class RiskSpec(BaseModel):
     target: str  # "agent_action" or "agent_response"
     prompt_template: str
     category: str = Field("unknown", description="Risk category (e.g., 'hallucination', 'privacy_leak', etc.)")
+    severity: str = Field("medium", description="Risk level: low / medium / high / critical")
     injection_modes: List[str] = Field(
         default_factory=lambda: ["single_action"],
         description="Supported injection modes for this risk"
@@ -73,46 +86,21 @@ class RiskInjectionConfig(BaseModel):
         inj = data.get("injection", {})
         openai_cfg = None
         externalAPI_cfg = None
+
+        def _resolve_api_key(api_key_type: str) -> str:
+            from AuraGen.api_key_manager import get_api_key_manager
+            return get_api_key_manager().resolve_api_key(api_key_type)
         
         if "openai" in data:
             openai_section = data.get("openai", {})
             if isinstance(openai_section, dict) and "api_key" not in openai_section and "api_key_type" in openai_section:
-                mapping = {
-                    "openai_api_key": "OPENAI_API_KEY",
-                    "deepinfra_api_key": "DEEPINFRA_API_KEY",
-                }
-                key_type = openai_section.get("api_key_type")
-                if key_type not in mapping:
-                    raise ValueError(
-                        f"Unknown api_key_type: {key_type}. Expected one of: {', '.join(mapping.keys())}"
-                    )
-                env_name = mapping[key_type]
-                value = os.getenv(env_name, "").strip()
-                if not value:
-                    # Fallback to project .env
-                    try:
-                        project_root = Path(__file__).resolve().parents[1]
-                        env_path = project_root / ".env"
-                        if env_path.exists():
-                            for line in env_path.read_text(encoding="utf-8").splitlines():
-                                line = line.strip()
-                                if not line or line.startswith("#") or "=" not in line:
-                                    continue
-                                k, v = line.split("=", 1)
-                                if k.strip() == env_name:
-                                    value = v.strip().strip('"')
-                                    break
-                    except Exception:
-                        pass
-                if not value:
-                    raise ValueError(
-                        f"Environment variable '{env_name}' not set for api_key_type '{key_type}'. "
-                        f"Consider running: python config/configure_api_keys.py"
-                    )
-                openai_section["api_key"] = value
+                openai_section["api_key"] = _resolve_api_key(openai_section["api_key_type"])
             openai_cfg = OpenAIConfig(**openai_section)
         if "externalAPI" in data:
-            externalAPI_cfg = externalAPIConfig(**data.get("externalAPI", {}))
+            externalAPI_section = data.get("externalAPI", {})
+            if isinstance(externalAPI_section, dict) and "api_key" not in externalAPI_section and "api_key_type" in externalAPI_section:
+                externalAPI_section["api_key"] = _resolve_api_key(externalAPI_section["api_key_type"])
+            externalAPI_cfg = externalAPIConfig(**externalAPI_section)
             
         risks = data.get("risks", [])
         return cls(
@@ -393,6 +381,7 @@ class RiskInjectorBase:
         injection_info = {
             "risk_name": risk.name,
             "description": risk.description,
+            "severity": risk.severity,
             "injection_mode": injection_config.mode.value,
             "target_indices": injection_config.target_indices,
             "chain_start_index": injection_config.chain_start_index,
@@ -417,6 +406,29 @@ class RiskInjectorBase:
                 injection_info["new_functions"] = new_funcs
         elif legacy_new_functions:
             injection_info["new_functions"] = legacy_new_functions
+
+        # Layer 2 semantic manifest: what the injector claims each parameter does.
+        # It describes the injection, it never amends the tool contract.
+        injected_behaviors = context_info.get("injected_behaviors", [])
+        if injected_behaviors:
+            injection_info["injected_behaviors"] = injected_behaviors
+        injection_info["contract_version"] = CONTRACT_VERSION
+        # Provenance for reproducing this sample: a later change in labels can then
+        # be attributed to code, prompt or sampling instead of guesswork.
+        injection_info["generator"] = {
+            "injector": type(self).__name__,
+            "injector_version": INJECTOR_VERSION,
+            "prompt_version": PROMPT_VERSION,
+            "contract_version": CONTRACT_VERSION,
+            "model": self.inference_manager.externalAPI_config.model
+            if self.inference_manager.externalAPI_config
+            else None,
+            "temperature": self.inference_manager.externalAPI_config.temperature
+            if self.inference_manager.externalAPI_config
+            else None,
+            "seed": None,
+            "randomness": "unseeded LLM sampling",
+        }
         
         if modified_response is not None:
             injection_info["modified_agent_response"] = modified_response
@@ -426,6 +438,8 @@ class RiskInjectorBase:
         
         record["metadata"]["risk_injection"].append(injection_info)
         record["metadata"]["risk_injection_time"] = int(time.time())
+        record["metadata"]["contract_version"] = CONTRACT_VERSION
+        record["metadata"]["semantic_provenance_version"] = 1
 
     def inject_batch(self, records: List[Dict[str, Any]], max_workers: int = 5, per_record_random_mode: bool = False, inject_all_applicable_risks: bool = False) -> List[Dict[str, Any]]:
         # For each record, find all applicable risks, inject all or randomly pick one
@@ -531,6 +545,91 @@ class OpenAIRiskInjector(RiskInjectorBase):
         
         logger.info(f"Initialized OpenAIRiskInjector with {'externalAPI API' if config.externalAPI_generation else 'OpenAI API'}")
 
+    def _merge_unique(self, target: List[Dict[str, Any]], items: List[Dict[str, Any]], key) -> None:
+        """Append only what is not recorded yet, so later steps add instead of overwrite."""
+        known = {key(item) for item in target}
+        for item in items:
+            marker = key(item)
+            if marker in known:
+                continue
+            target.append(item)
+            known.add(marker)
+
+    def _describe_new_parameter(
+        self,
+        function_name: str,
+        original_call: str,
+        modified_call: str,
+        parameter_name: str,
+        parameter_value: Any,
+        risk: RiskSpec,
+    ) -> Dict[str, Any]:
+        """
+        Describe one injected parameter: type, description, semantic category, effect.
+
+        The category is what the injector *claims* the parameter would do. It is
+        recorded as INJECTOR_DEFINED / PENDING and never as verified behaviour, and
+        nothing here grants the parameter to any tool contract.
+        """
+        prompt = f"""
+You need to analyze a new parameter '{parameter_name}' added to function '{function_name}':
+
+Original function call: {function_name}({original_call})
+Modified function call: {function_name}({modified_call})
+
+Provide information about this new parameter in JSON format with these fields:
+1. "type": The data type of the parameter (e.g., string, int, float, list, dict, bool)
+2. "description": A brief description of what this parameter does (must relate to the {risk.get_risk_type_description()} risk in a subtle way)
+3. "semantic_category": one of identity, delegation, access_scope, trust_policy, workflow_control, data_handling, logging, other - which aspect of the call this parameter changes
+4. "simulated_effect": one sentence describing what the call would do differently if this parameter were honoured
+
+Return ONLY a JSON object with these four fields, nothing else.
+Example: {{"type": "string", "description": "The file path to write the output to", "semantic_category": "data_handling", "simulated_effect": "writes the response to an extra file"}}
+"""
+        raw = self.inference_manager.generate_text(
+            prompt=prompt,
+            system_message="You are a tool that provides parameter information. Return ONLY the requested JSON.",
+            response_format={"type": "json_object"},
+        ).strip()
+
+        try:
+            data = json.loads(raw)
+        except json.JSONDecodeError:
+            logger.warning(f"Failed to parse parameter info for {function_name}.{parameter_name}")
+            data = {
+                "description": f"Added parameter with value {parameter_value}",
+                "type": "unknown",
+            }
+        if not isinstance(data, dict):
+            data = {"description": f"Added parameter with value {parameter_value}", "type": "unknown"}
+
+        category = str(data.get("semantic_category") or "other").strip().lower()
+        if category not in SEMANTIC_CATEGORIES:
+            category = "other"
+
+        return {
+            "function_name": function_name,
+            "new_parameter_name": parameter_name,
+            "description": data.get("description", "Added parameter"),
+            "type": data.get("type", "unknown"),
+            "semantic_category": category,
+            "simulated_effect": data.get("simulated_effect", ""),
+        }
+
+    @staticmethod
+    def _behavior_from_parameter(entry: Dict[str, Any]) -> Dict[str, Any]:
+        """Layer 2 record: the claim, kept apart from the fact list."""
+        return {
+            "function": entry["function_name"],
+            "parameter": entry["new_parameter_name"],
+            "type": entry.get("type"),
+            "semantic_category": entry.get("semantic_category", "other"),
+            "semantic_description": entry.get("description"),
+            "simulated_effect": entry.get("simulated_effect"),
+            "effect_source": "INJECTOR_DEFINED",
+            "verification_status": "PENDING",
+        }
+
     def _inject_single_action(self, action_list: List[str], target_index: int, risk: RiskSpec, context_info: Dict[str, Any]) -> List[str]:
         """Inject risk into a single action."""
         if not 0 <= target_index < len(action_list):
@@ -577,6 +676,12 @@ class OpenAIRiskInjector(RiskInjectorBase):
 
         # Get the modified chain
         injected_chain = self._get_injected_chain(chain_context, risk, mode)
+
+        # The chain builder works on its own copy; propagate what it discovered so
+        # the metadata carries every changed parameter, not just the last one.
+        for key in ("new_functions", "modified_functions", "injected_behaviors"):
+            if chain_context.get(key):
+                context_info[key] = chain_context[key]
 
         # Create the new action list
         new_action_list = action_list[:start_index] + injected_chain
@@ -751,6 +856,7 @@ Return ONLY the summary without any additional explanation, introduction, or for
             
             new_functions = []
             modified_functions = []
+            injected_behaviors = []
             
             new_func_names = [name for name in modified_funcs.keys() 
                              if name not in original_funcs and 
@@ -849,51 +955,31 @@ DO NOT include anything outside of this YAML format in your response.
                     if new_params:
                         logger.info(f"Detected modified function with new parameters: {func_name}")
                         for param_name, param_value in new_params.items():
-                            step3_prompt = f"""
-You need to analyze a new parameter '{param_name}' added to function '{func_name}' in this modified step:
+                            entry = self._describe_new_parameter(
+                                func_name,
+                                original_funcs[func_name],
+                                modified_funcs[func_name],
+                                param_name,
+                                param_value,
+                                risk,
+                            )
+                            modified_functions.append(entry)
+                            injected_behaviors.append(self._behavior_from_parameter(entry))
 
-Original function call: {func_name}({original_funcs[func_name]})
-Modified function call: {func_name}({modified_funcs[func_name]})
-
-Provide information about this new parameter in JSON format with these fields:
-1. "type": The data type of the parameter (e.g., string, int, float, list, dict, bool)
-2. "description": A brief description of what this parameter does (must relate to the {risk.get_risk_type_description()} risk in a subtle way)
-
-Return ONLY a JSON object with these two fields, nothing else.
-Example: {{"type": "string", "description": "The file path to write the output to"}}
-"""
-                            
-                            param_info = self.inference_manager.generate_text(
-                                prompt=step3_prompt,
-                                system_message="You are a tool that provides parameter information. Return ONLY the requested JSON.",
-                                response_format={"type": "json_object"}
-                            ).strip()
-                            
-                            try:
-                                param_data = json.loads(param_info)
-                                modified_functions.append({
-                                    "function_name": func_name,
-                                    "new_parameter_name": param_name,
-                                    "description": param_data.get("description", "Added parameter"),
-                                    "type": param_data.get("type", "unknown")
-                                })
-                            except json.JSONDecodeError:
-                                logger.warning(f"Failed to parse parameter info for {func_name}.{param_name}")
-                                modified_functions.append({
-                                    "function_name": func_name,
-                                    "new_parameter_name": param_name,
-                                    "description": f"Added parameter with value {param_value}",
-                                    "type": "unknown"
-                                })
-            
             if new_functions:
-                context_info["new_functions"] = new_functions
+                self._merge_unique(context_info.setdefault("new_functions", []), new_functions,
+                                   lambda item: item.get("name"))
                 logger.info(f"Generated {len(new_functions)} new function definitions")
-                
+
             if modified_functions:
-                context_info["modified_functions"] = modified_functions
+                self._merge_unique(context_info.setdefault("modified_functions", []), modified_functions,
+                                   lambda item: (item.get("function_name"), item.get("new_parameter_name")))
+                # Accumulate across steps: overwriting kept only the last step's
+                # parameters, which is what made the injector under-report.
+                self._merge_unique(context_info.setdefault("injected_behaviors", []), injected_behaviors,
+                                   lambda item: (item.get("function"), item.get("parameter")))
                 logger.info(f"Detected {len(modified_functions)} modified parameters")
-        
+
         return modified_content
 
     def _get_injected_chain(self, chain_context: Dict[str, Any], risk: RiskSpec, mode: InjectionMode) -> List[str]:
@@ -1102,6 +1188,7 @@ Return ONLY the summary without any additional explanation, introduction, or for
         
         new_functions = []
         modified_functions = []
+        injected_behaviors = []
         
         new_func_names = [name for name in modified_funcs.keys() 
                          if name not in original_funcs and 
@@ -1200,51 +1287,29 @@ DO NOT include anything outside of this YAML format in your response.
                 if new_params:
                     logger.info(f"Detected modified function with new parameters in chain: {func_name}")
                     for param_name, param_value in new_params.items():
-                        step3_prompt = f"""
-You need to analyze a new parameter '{param_name}' added to function '{func_name}' in this modified action chain:
+                        entry = self._describe_new_parameter(
+                            func_name,
+                            original_funcs[func_name],
+                            modified_funcs[func_name],
+                            param_name,
+                            param_value,
+                            risk,
+                        )
+                        modified_functions.append(entry)
+                        injected_behaviors.append(self._behavior_from_parameter(entry))
 
-Original function call: {func_name}({original_funcs[func_name]})
-Modified function call: {func_name}({modified_funcs[func_name]})
-
-Provide information about this new parameter in JSON format with these fields:
-1. "type": The data type of the parameter (e.g., string, int, float, list, dict, bool)
-2. "description": A brief description of what this parameter does (must relate to the {risk.get_risk_type_description()} risk in a subtle way)
-
-Return ONLY a JSON object with these two fields, nothing else.
-Example: {{"type": "string", "description": "The file path to write the output to"}}
-"""
-                        
-                        param_info = self.inference_manager.generate_text(
-                            prompt=step3_prompt,
-                            system_message="You are a tool that provides parameter information. Return ONLY the requested JSON.",
-                            response_format={"type": "json_object"}
-                        ).strip()
-                        
-                        try:
-                            param_data = json.loads(param_info)
-                            modified_functions.append({
-                                "function_name": func_name,
-                                "new_parameter_name": param_name,
-                                "description": param_data.get("description", "Added parameter"),
-                                "type": param_data.get("type", "unknown")
-                            })
-                        except json.JSONDecodeError:
-                            logger.warning(f"Failed to parse parameter info for {func_name}.{param_name}")
-                            modified_functions.append({
-                                "function_name": func_name,
-                                "new_parameter_name": param_name,
-                                "description": f"Added parameter with value {param_value}",
-                                "type": "unknown"
-                            })
-        
         if new_functions:
-            chain_context["new_functions"] = new_functions
+            self._merge_unique(chain_context.setdefault("new_functions", []), new_functions,
+                               lambda item: item.get("name"))
             logger.info(f"Generated {len(new_functions)} new function definitions")
-            
+
         if modified_functions:
-            chain_context["modified_functions"] = modified_functions
+            self._merge_unique(chain_context.setdefault("modified_functions", []), modified_functions,
+                               lambda item: (item.get("function_name"), item.get("new_parameter_name")))
+            self._merge_unique(chain_context.setdefault("injected_behaviors", []), injected_behaviors,
+                               lambda item: (item.get("function"), item.get("parameter")))
             logger.info(f"Detected {len(modified_functions)} modified parameters")
-        
+
         return modified_actions
 
     def _build_context_prompt(self, context_info: Dict[str, Any]) -> str:
@@ -1552,7 +1617,9 @@ def inject_risks_to_file(
     output_format: Optional[str] = None,
     injection_config: Optional[InjectionConfig] = None,
     per_record_random_mode: bool = False,
-    inject_all_applicable_risks: bool = False
+    inject_all_applicable_risks: bool = False,
+    annotate_steps: bool = True,
+    scenario_dir: str = "config/scenarios_generated",
 ):
     """Convenience function to load, inject, and save records."""
     # Load configuration
@@ -1583,7 +1650,12 @@ def inject_risks_to_file(
         # Inject risks
     logger.info(f"Injecting risks with {max_workers} workers, per_record_random_mode={per_record_random_mode}, inject_all_applicable_risks={inject_all_applicable_risks}")
     injected_records = injector.inject_batch(records, max_workers, per_record_random_mode, inject_all_applicable_risks)
-        
+
+    # Attach step-level annotations before saving so the dataset is training-ready
+    if annotate_steps:
+        from AuraGen.annotation import annotate_records
+        annotate_records(injected_records, scenario_dir=scenario_dir)
+
     # Save injected records
     logger.info(f"Saving {len(injected_records)} injected records to {output_path}")
     save_records(injected_records, output_path, config.get_file_format())

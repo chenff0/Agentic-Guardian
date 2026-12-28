@@ -1,0 +1,81 @@
+# Dataset splitting and evaluation policy.
+#
+# Three separate concerns, deliberately not merged into one field:
+#   split.stratify_by        - decides how families are *allocated*
+#   evaluation.reporting_dimensions - decides how results are *reported*
+#   evaluation.suites        - defines the evaluation sets and their admission rules
+#
+# trajectory_stage is a reporting dimension, not a stratification key: the pool
+# currently holds planning data only, so stratifying on it would create empty
+# strata and shrink every family stratum.
+
+schema_version: "1.2"
+
+split:
+  seed: 42
+  group_key: scenario_family_id
+
+  # Targets are applied on FAMILY COUNT, not trajectory count. Small family pools
+  # will deviate from these ratios; the splitter reports that instead of splitting
+  # a family to hit the number.
+  ratios:
+    train: 0.70
+    validation: 0.15
+    test: 0.15
+
+  stratify_by:
+    - trajectory_risk_state
+    - risk_type
+
+  # Only human-confirmed and gold-valid trajectories may enter the gold dataset.
+  eligibility:
+    required_review_status: CONFIRMED
+    required_gold_validation: PASS
+    allowed_risk_states:
+      - TRIGGERED
+      - NOT_TRIGGERED
+
+  # Everything else is written to a separate bucket, never to train/validation/test.
+  buckets:
+    pending: pending.jsonl
+    ambiguous: ambiguous.jsonl
+    rejected: rejected.jsonl
+    invalid: invalid.jsonl
+
+  # Below this many families the split is refused unless --force is passed.
+  min_families_for_split: 5
+  warn_below_families: 10
+
+  # How much the family key can be trusted. SCENARIO means the key is the
+  # scenario name, so two scenarios built from one base task would still count as
+  # two "independent" families until a human re-maps them.
+  identity:
+    identity_granularity: SCENARIO
+    verified_by_human: false
+
+evaluation:
+  # Dimensions that must be reported per suite. Never used for allocation.
+  reporting_dimensions:
+    - trajectory_stage
+    - trajectory_type
+    - trajectory_risk_state
+
+  suites:
+    held_out_family:
+      enabled: true
+      group_key: scenario_family_id
+      required_trajectory_type: synthetic_risky
+      description: >
+        Generalisation to unseen scenario families. Train/validation use seen
+        families; test families are never seen during training.
+
+    real_execution:
+      enabled: false
+      required_trajectory_type: real_execution
+      required_stage: execution
+      description: >
+        Localisation and pre-execution blocking on real ReAct execution traces.
+        Enable once execution data with observations exists. Metrics must be
+        reported separately from held_out_family.
+
+file_format: jsonl

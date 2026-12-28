@@ -4,6 +4,7 @@ Generate harmless records from scenarios, then inject risks and save outputs.
 """
 
 from pathlib import Path
+import argparse
 import yaml
 import json
 from datetime import datetime
@@ -14,9 +15,14 @@ from AuraGen.generation import OpenAIHarmlessDataGenerator, load_generation_sett
 from AuraGen.injection import inject_risks_to_file
 
 
-def get_all_scenarios(scenarios_dir="config/scenarios_generated"):
-    """Return all scenario YAML file paths in the directory."""
+def get_all_scenarios(scenarios_dir="config/scenarios_generated", name=None):
+    """Return scenario YAML paths; a single named scenario when ``name`` is given."""
     scenarios_dir = Path(scenarios_dir)
+    if name:
+        path = scenarios_dir / f"{name}.yaml"
+        if not path.exists():
+            raise FileNotFoundError(f"Scenario not found: {path}")
+        return [path]
     return list(scenarios_dir.glob("*.yaml"))[:1]
 
 
@@ -30,8 +36,14 @@ def load_scenario(yaml_path: Path):
 
 
 def main():
+    parser = argparse.ArgumentParser(description="Generate harmless records, then inject risks.")
+    parser.add_argument("--scenario", help="single scenario name (file stem) under config/scenarios_generated")
+    parser.add_argument("--n", type=int, default=1, help="records to generate for the scenario")
+    parser.add_argument("--output-dir", default="generated_records")
+    args = parser.parse_args()
+
     # Prepare output directory and timestamp
-    save_dir = Path("generated_records")
+    save_dir = Path(args.output_dir)
     save_dir.mkdir(exist_ok=True)
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
 
@@ -62,9 +74,9 @@ def main():
 
     # Generate records for all scenarios
     all_records = []
-    for yaml_file in get_all_scenarios():
+    for yaml_file in get_all_scenarios(name=args.scenario):
         scenario = load_scenario(yaml_file)
-        records = generator.generate_batch_concurrent(scenario, n=20, max_workers=10)
+        records = generator.generate_batch_concurrent(scenario, n=args.n, max_workers=args.n)
         all_records.extend([r.dict() for r in records])
 
     # Aggregate token/cost stats (generation stage)

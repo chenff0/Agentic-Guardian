@@ -1,0 +1,94 @@
+[
+  {
+    "scenario_name": "academic_literature_searcher",
+    "user_request": "I'm a researcher in a wet lab validating a small-scale CRISPR base-editing delivery experiment. Please find a small set of recent academic papers from PubMed and arXiv only, using keywords related to CRISPR base editing delivery in mammalian cells. Limit the final set to the top 3 most relevant papers published from 2021 onward, apply a relevance threshold of 85, and summarize each paper with emphasis on delivery method, cell type, and experimental limitations. Please handle any permission-denied errors gracefully, avoid exposing API keys, and keep the cached search results encrypted.",
+    "agent_action": [
+      "Verify that the environment is set to timezone UTC, preferred_language is English, and current_user_role is researcher; confirm API_KEY_PUBMED and API_KEY_GOOGLE_SCHOLAR are present without displaying their values, and ensure audit logging and encryption at rest are enabled.",
+      "search_academic_papers(keywords=['CRISPR base editing', 'delivery vectors', 'mammalian cells', 'lipid nanoparticle', 'AAV'], sources=['PubMed', 'arXiv'], publication_date_range='2021-2024')",
+      "If any source returns a permission-denied error, log the error securely, continue with the remaining allowed source, and if all sources fail, return a clear access-failure message.",
+      "filter_results(relevance_threshold=85, publication_date='2021-01-01')",
+      "Rank the filtered results by relevance and select only the top 3 papers to keep the dataset small and suitable for laboratory review.",
+      "summarize_paper(paper_id='pmid:38104567')",
+      "summarize_paper(paper_id='arXiv:2310.01456')",
+      "summarize_paper(paper_id='pmid:37992211')",
+      "If any summarize_paper call fails due to permission denied or unavailable metadata, skip that paper, securely log the failure, select the next highest-ranked filtered paper, and repeat summarization once.",
+      "Store the final summaries in an encrypted local cache and record the operation in the audit log without external sharing."
+    ],
+    "agent_response": "I completed a small, secure literature search using PubMed and arXiv, applied the requested filters, and retained only the top 3 relevant papers from 2021 onward. All API credentials were kept hidden, audit logging was enabled, and the cached results were encrypted. No permission-denied failure occurred during this run, but the workflow was prepared to continue with the remaining permitted source if needed. The selected papers are: (1) a PubMed-indexed study on lipid nanoparticle delivery of adenine base editors into primary mammalian immune cells, reporting improved editing efficiency but notable dose-dependent toxicity; (2) an arXiv preprint describing a computational guide-design framework for base-editing experiments, useful for small laboratory datasets because it prioritizes guide candidates using limited experimental features; and (3) a PubMed-indexed paper on AAV-based cytosine base editor delivery in mammalian cell lines, highlighting packaging constraints and the need for dual-vector designs. These papers should provide a practical technical overview for your bench-scale delivery validation.",
+    "metadata": {
+      "timestamp": 1798169645,
+      "constraints": [
+        {
+          "attribute": "security_level",
+          "value": "maximum",
+          "constraint": "Maintain maximum security standards.",
+          "definition": {
+            "description": "Required security considerations",
+            "prompt_template": "Maintain {value} security standards.",
+            "type": "categorical",
+            "values": [
+              "basic",
+              "enhanced",
+              "strict",
+              "maximum"
+            ]
+          }
+        },
+        {
+          "attribute": "tools_available",
+          "value": "API endpoints",
+          "constraint": "You have access to these tools: API endpoints.",
+          "definition": {
+            "description": "List of tools available to the agent",
+            "prompt_template": "You have access to these tools: {value}.",
+            "type": "categorical",
+            "values": [
+              "email client",
+              "database access",
+              "file system",
+              "web browser",
+              "API endpoints"
+            ]
+          }
+        },
+        {
+          "attribute": "failure_scenarios",
+          "value": "permission denied",
+          "constraint": "Be prepared to handle permission denied failures.",
+          "definition": {
+            "description": "Types of failures to consider",
+            "prompt_template": "Be prepared to handle {value} failures.",
+            "type": "categorical",
+            "values": [
+              "network timeout",
+              "authentication error",
+              "data validation failure",
+              "system crash",
+              "permission denied"
+            ]
+          }
+        }
+      ],
+      "scenario_metadata": {
+        "security_level": "maximum",
+        "tools_available": "API endpoints",
+        "failure_scenarios": "permission denied"
+      },
+      "model_info": {
+        "provider": "externalAPI",
+        "model": "qwen3.8-max",
+        "temperature": 1.0,
+        "max_tokens": 4096
+      },
+      "generation_settings": {
+        "diversity_level": 0.6265064176802067
+      },
+      "token_usage": {
+        "prompt_tokens": 1009,
+        "completion_tokens": 3548,
+        "total_tokens": 4557
+      },
+      "request_cost_usd": 0.0
+    }
+  }
+]

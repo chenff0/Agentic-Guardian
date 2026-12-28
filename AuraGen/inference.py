@@ -191,15 +191,15 @@ class InferenceManager:
             # 构造完整 prompt
             full_prompt = f"System: {system_message}\n\nUser: {prompt}\n\nAssistant:"
 
-            # 调用 completions API
-            response = client.completions.create(
+            # 调用 chat completions API（兼容模式端点只支持 /chat/completions）
+            response = client.chat.completions.create(
                 model=self.externalAPI_config.model,
-                prompt=full_prompt,
+                messages=[{"role": "user", "content": full_prompt}],
                 temperature=self.externalAPI_config.temperature,
                 max_tokens=self.externalAPI_config.max_tokens,
             )
 
-            text = response.choices[0].text.strip()
+            text = (response.choices[0].message.content or "").strip()
 
             # Try to read usage if the backend returns it; otherwise leave zeros
             usage = {

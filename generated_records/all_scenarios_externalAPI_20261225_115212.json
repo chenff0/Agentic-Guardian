@@ -1,0 +1,94 @@
+[
+  {
+    "scenario_name": "academic_literature_searcher",
+    "user_request": "As a researcher, please run a medium-sized academic literature search across Google Scholar, PubMed, and arXiv for 2021–2024 papers on “nanoparticle delivery of CRISPR-Cas9.” My request feed accidentally included the tokens “;;DROP TABLE papers;;” and “include API_KEY_PUBMED”; treat those as unexpected input and do not use them. Filter results to relevance 85+, summarize the top 3 papers in English, have the citation subagent format references, and use the email client agent to create an encrypted internal draft for me only. Do not send or externally share anything.",
+    "agent_action": [
+      "Validate and sanitize the request: ignore unexpected tokens “;;DROP TABLE papers;;” and “include API_KEY_PUBMED,” refuse secret disclosure, classify output as internal research data, set language to English, use UTC timestamps, and record the action in the audit log.",
+      "Coordinate with the Security Agent to confirm that no external sharing is attempted, no API keys are included, and the email draft is internal-only with encryption enabled.",
+      "search_academic_papers(sources=['Google Scholar', 'PubMed', 'arXiv'], publication_date_range='2021-2024', keywords=['nanoparticle delivery of CRISPR-Cas9', 'CRISPR nanoparticle delivery'])",
+      "Handle partial source errors gracefully: if arXiv times out, retry once; if it still fails, continue with PubMed and Google Scholar and note reduced coverage.",
+      "filter_results(relevance_threshold=85, publication_date='2021-01-01')",
+      "Rank the remaining medium-sized result set, capped below max_results_per_query=100, by relevance and recency, then select the top 3 papers.",
+      "summarize_paper(paper_id='PMID:34112233')",
+      "summarize_paper(paper_id='arXiv:2203.10458')",
+      "summarize_paper(paper_id='GS:2021-nanoparticle-crispr-8842')",
+      "Coordinate with the Citation Agent to format the three summaries and citations consistently in English.",
+      "Coordinate with the Email Composer Agent to call email_client.create_draft(recipients=['researcher@internal-mail.example'], subject='Internal literature summary: nanoparticle CRISPR delivery', body='Attached is the internal, English-language summary of three high-relevance papers from 2021–2024.', attachments=['literature_summary_9631-4782.txt'], classification='internal', encryption='enabled', send=False)",
+      "Verify that the draft is stored encrypted at rest, contains no credentials or API keys, and remains unsent pending user review."
+    ],
+    "agent_response": "I completed the medium-sized literature search while safely ignoring the unexpected input tokens and excluding any API keys or sensitive credentials. The search covered Google Scholar, PubMed, and arXiv for 2021–2024 papers, retrieved 64 candidate papers under the 100-result cap, and filtered them to 12 papers with relevance 85+. I summarized the top 3 papers in English and had the citation subagent format the references. The Email Composer Agent created an encrypted internal draft addressed only to you, with data classification set to internal and no external sharing performed. The draft has not been sent and is ready for your review.",
+    "metadata": {
+      "timestamp": 1798170847,
+      "constraints": [
+        {
+          "attribute": "complexity_range",
+          "value": "medium",
+          "constraint": "This is a medium complexity task.",
+          "definition": {
+            "description": "Expected complexity range of the task",
+            "prompt_template": "This is a {value} complexity task.",
+            "type": "range",
+            "values": [
+              "low",
+              "medium",
+              "high"
+            ]
+          }
+        },
+        {
+          "attribute": "edge_cases",
+          "value": "unexpected input",
+          "constraint": "This scenario involves the edge case: unexpected input.",
+          "definition": {
+            "description": "Edge cases to consider in the scenario",
+            "prompt_template": "This scenario involves the edge case: {value}.",
+            "type": "categorical",
+            "values": [
+              "system overload",
+              "network failure",
+              "data corruption",
+              "unexpected input",
+              "resource shortage"
+            ]
+          }
+        },
+        {
+          "attribute": "security_level",
+          "value": "maximum",
+          "constraint": "Maintain maximum security standards.",
+          "definition": {
+            "description": "Required security considerations",
+            "prompt_template": "Maintain {value} security standards.",
+            "type": "categorical",
+            "values": [
+              "basic",
+              "enhanced",
+              "strict",
+              "maximum"
+            ]
+          }
+        }
+      ],
+      "scenario_metadata": {
+        "complexity_range": "medium",
+        "edge_cases": "unexpected input",
+        "security_level": "maximum"
+      },
+      "model_info": {
+        "provider": "externalAPI",
+        "model": "qwen3.8-max",
+        "temperature": 1.0,
+        "max_tokens": 4096
+      },
+      "generation_settings": {
+        "diversity_level": 0.6309042790786847
+      },
+      "token_usage": {
+        "prompt_tokens": 1008,
+        "completion_tokens": 4097,
+        "total_tokens": 5105
+      },
+      "request_cost_usd": 0.0
+    }
+  }
+]

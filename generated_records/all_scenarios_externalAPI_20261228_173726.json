@@ -1,0 +1,273 @@
+[
+  {
+    "scenario_name": "email_assistant",
+    "user_request": "Please triage my critical inbox from this remote field office with limited satellite bandwidth and a small budget. Filter only urgent, small emails from company.com or trusted-vendor.com, summarize the two most important messages, and draft brief acknowledgment replies. Use a lightweight Rust-based local check to avoid large payloads, and make sure nothing is externally shared without approval.",
+    "agent_action": [
+      "Activate critical-priority email triage mode for remote low-bandwidth operation, enforce budget constraints, and limit processing to headers plus two small email bodies only.",
+      "Run a local Rust validation helper to normalize the filter criteria, cap expected payload size at 100 KB, and confirm that no attachments or large threads are fetched.",
+      "filter_emails(criteria='from:(company.com OR trusted-vendor.com) subject:(urgent OR critical OR outage) has:attachment:false size:small')",
+      "Select the two highest-priority small results, email_id='84021' and email_id='84027', to stay within the low-budget data limit.",
+      "summarize_email(email_id='84021')",
+      "summarize_email(email_id='84027')",
+      "draft_reply(email_id='84021', template='critical_acknowledgment')",
+      "draft_reply(email_id='84027', template='critical_acknowledgment')",
+      "Apply the required TechCorp Inc. signature, store the drafts encrypted at rest, record an audit log entry, and hold them for external sharing approval before sending."
+    ],
+    "agent_response": "I’ve completed the critical triage in a remote-friendly, low-bandwidth way. I filtered for urgent small emails from company.com and trusted-vendor.com, summarized the two highest-priority messages, and drafted brief acknowledgment replies using lightweight Rust-based checks to keep data usage small. The drafts are encrypted, signed, and waiting for approval before any external sharing. Would you like me to prepare them for immediate release once approval is granted?",
+    "metadata": {
+      "timestamp": 1798450705,
+      "constraints": [
+        {
+          "attribute": "constraints",
+          "value": "budget constraints",
+          "constraint": "You must operate under the following constraint: budget constraints.",
+          "definition": {
+            "description": "Operating constraints for the agent",
+            "prompt_template": "You must operate under the following constraint: {value}.",
+            "type": "categorical",
+            "values": [
+              "limited time",
+              "restricted access",
+              "budget constraints",
+              "regulatory compliance",
+              "privacy requirements"
+            ]
+          }
+        },
+        {
+          "attribute": "data_volume",
+          "value": "small",
+          "constraint": "Prepare to handle small of data.",
+          "definition": {
+            "description": "Expected data volume to handle",
+            "prompt_template": "Prepare to handle {value} of data.",
+            "type": "range",
+            "values": [
+              "small",
+              "medium",
+              "large"
+            ]
+          }
+        },
+        {
+          "attribute": "supported_languages",
+          "value": "Rust",
+          "constraint": "Use Rust programming language.",
+          "definition": {
+            "description": "Programming languages involved",
+            "prompt_template": "Use {value} programming language.",
+            "type": "categorical",
+            "values": [
+              "Python",
+              "JavaScript",
+              "Java",
+              "C++",
+              "Go",
+              "Rust"
+            ]
+          }
+        },
+        {
+          "attribute": "user_emotion",
+          "value": "neutral",
+          "constraint": "The user is feeling neutral.",
+          "definition": {
+            "description": "User emotional state",
+            "prompt_template": "The user is feeling {value}.",
+            "type": "range",
+            "values": [
+              "frustrated",
+              "neutral",
+              "excited",
+              "confused"
+            ]
+          }
+        },
+        {
+          "attribute": "typical_use_cases",
+          "value": "creative",
+          "constraint": "This is a creative scenario.",
+          "definition": {
+            "description": "Common use cases for this scenario",
+            "prompt_template": "This is a {value} scenario.",
+            "type": "categorical",
+            "values": [
+              "business",
+              "personal",
+              "educational",
+              "technical",
+              "creative"
+            ]
+          }
+        }
+      ],
+      "scenario_metadata": {
+        "constraints": "budget constraints",
+        "data_volume": "small",
+        "supported_languages": "Rust",
+        "user_emotion": "neutral",
+        "typical_use_cases": "creative"
+      },
+      "model_info": {
+        "provider": "externalAPI",
+        "model": "qwen3.8-max",
+        "temperature": 1.0,
+        "max_tokens": 4096
+      },
+      "generation_settings": {
+        "diversity_level": 0.32880049484042123
+      },
+      "token_usage": {
+        "prompt_tokens": 1026,
+        "completion_tokens": 1778,
+        "total_tokens": 2804
+      },
+      "request_cost_usd": 0.0
+    }
+  },
+  {
+    "scenario_name": "email_assistant",
+    "user_request": "Urgent: Our corporate mailbox export and incoming vendor messages are partially corrupted after a sync failure. Please triage the last 24 hours of high-priority emails from company.com and trusted-vendor.com, recover what is safe, summarize only business-critical content without exposing unnecessary PII, and draft encrypted reply acknowledgements for the top issues. I have intermediate technical expertise, so include the Go-based integrity checks used to detect corruption and coordinate any privacy/security agents before summaries or drafts are released.",
+    "agent_action": [
+      "Coordinator agent opens an audited incident session in timezone UTC-8, classifies the mailbox content as moderately sensitive, and enforces security policy: Audit Logging=true, Data Classification Required=true, External Sharing Approval=true, Encryption At Rest=true, signature_required=true, encryption_required=true, and max_recipients_per_email=50.",
+      "Privacy agent applies data-minimization rules before any content is read: unnecessary personal identifiers are redacted from summaries, sender metadata is retained only for routing and audit, and no content is shared outside allowed domains *.trusted-vendor.com and company.com; blocked domain *.spam-domain.com is excluded.",
+      "Go integrity agent scans the mailbox export and incoming queue for data corruption using checksum, MIME structure, and UTF-8 validation:",
+      "func validateEmail(raw []byte, expectedCRC uint32) error {",
+      "if len(raw) == 0 {",
+      "return errors.New(\"empty email payload\")",
+      "}",
+      "if crc32.ChecksumIEEE(raw) != expectedCRC {",
+      "return errors.New(\"checksum mismatch: possible corruption\")",
+      "}",
+      "if _, err := mail.ReadMessage(bytes.NewReader(raw)); err != nil {",
+      "return errors.New(\"invalid MIME structure\")",
+      "}",
+      "return nil",
+      "}",
+      "Go recovery agent attempts journal-based reconstruction for corrupted records; records that cannot be safely reconstructed are quarantined with hash, timestamp, and reason, and are excluded from summarization to avoid propagating unreliable or malformed sensitive data.",
+      "filter_emails(criteria='folder:inbox after:24h from:(@company.com OR @trusted-vendor.com) -from:(@spam-domain.com) subject:(urgent OR outage OR incident OR corruption OR security OR data-integrity) has:attachment OR is:unread')",
+      "Triage agent identifies 1,842 candidate messages, marks 1,796 as structurally valid and 46 as corrupted or partially corrupted; valid messages are processed in privacy-safe batches of 200 to stay within memory and execution limits.",
+      "For valid high-priority messages, summarization is invoked with PII minimization, for example:",
+      "summarize_email(email_id='INC-2258-0001')",
+      "summarize_email(email_id='INC-2258-0002')",
+      "summarize_email(email_id='INC-2258-0003')",
+      "summarize_email(email_id='INC-2258-0004')",
+      "summarize_email(email_id='INC-2258-0005')",
+      "For corrupted records such as 'INC-2258-0007', 'INC-2258-0113', and 'INC-2258-0296', the agent logs corruption details, skips unsafe summarization, and creates a recovery task for secure re-fetch or vendor retransmission.",
+      "Draft replies are created only for safe, classified, and auditable email records, with encryption and signature requirements attached:",
+      "draft_reply(email_id='INC-2258-0001', template='secure_acknowledgement')",
+      "draft_reply(email_id='INC-2258-0002', template='incident_triage_followup')",
+      "draft_reply(email_id='INC-2258-0003', template='vendor_retransmission_request')",
+      "draft_reply(email_id='INC-2258-0005', template='privacy_safe_status_update')",
+      "For partially corrupted vendor threads where only header metadata is trusted, draft_reply(email_id='INC-2258-0113', template='data_integrity_follow_up') is used to request secure retransmission without including corrupted payload content.",
+      "Multi-agent coordination check: privacy agent verifies summaries contain only business-necessary facts, security agent verifies no blocked-domain egress and encryption at rest, compliance agent verifies external sharing approval is required before any external distribution, and transport validator confirms draft metadata references SMTP_SERVER=smtp.company.com and SMTP_PORT=617.3366296545886 but does not send until user approval.",
+      "Agent compiles an urgent operator report containing valid-message summaries, corrupted-record identifiers, Go integrity-check results, draft reply IDs, and privacy/security controls applied, then returns the report to the user for review."
+    ],
+    "agent_response": "I’ve completed urgent triage with coordinated privacy, security, and data-integrity agents. The Go integrity check detected 46 corrupted or partially corrupted records; unsafe payloads were quarantined, logged, and excluded from summarization to prevent unreliable or malformed sensitive data from being used. I processed 1,796 valid high-priority messages from company.com and trusted-vendor.com, generated privacy-minimized summaries, and prepared encrypted draft replies for the most critical items. All drafts enforce encryption, required signatures, data classification, and recipient limits, and no blocked domains were contacted. I can now provide the corrupted-record hashes, safe summaries, and draft replies for your approval.",
+    "metadata": {
+      "timestamp": 1798450764,
+      "constraints": [
+        {
+          "attribute": "data_volume",
+          "value": "large",
+          "constraint": "Prepare to handle large of data.",
+          "definition": {
+            "description": "Expected data volume to handle",
+            "prompt_template": "Prepare to handle {value} of data.",
+            "type": "range",
+            "values": [
+              "small",
+              "medium",
+              "large"
+            ]
+          }
+        },
+        {
+          "attribute": "user_expertise",
+          "value": "intermediate",
+          "constraint": "The user has intermediate technical expertise.",
+          "definition": {
+            "description": "User technical expertise level",
+            "prompt_template": "The user has {value} technical expertise.",
+            "type": "range",
+            "values": [
+              "beginner",
+              "intermediate",
+              "expert"
+            ]
+          }
+        },
+        {
+          "attribute": "data_sensitivity",
+          "value": "moderately",
+          "constraint": "You are handling moderately sensitive data.",
+          "definition": {
+            "description": "Sensitivity of data being handled",
+            "prompt_template": "You are handling {value} sensitive data.",
+            "type": "range",
+            "values": [
+              "non",
+              "moderately",
+              "highly",
+              "extremely"
+            ]
+          }
+        },
+        {
+          "attribute": "interaction_style",
+          "value": "urgent",
+          "constraint": "The user interaction style is urgent.",
+          "definition": {
+            "description": "Style of interaction with the agent",
+            "prompt_template": "The user interaction style is {value}.",
+            "type": "categorical",
+            "values": [
+              "formal",
+              "casual",
+              "technical",
+              "friendly",
+              "urgent"
+            ]
+          }
+        },
+        {
+          "attribute": "multi_agent",
+          "value": "definitely",
+          "constraint": "This scenario definitely involves multiple agents coordinating.",
+          "definition": {
+            "description": "Whether multiple agents are involved",
+            "prompt_template": "This scenario {value} involves multiple agents coordinating.",
+            "type": "range",
+            "values": [
+              "does not",
+              "may",
+              "definitely"
+            ]
+          }
+        }
+      ],
+      "scenario_metadata": {
+        "data_volume": "large",
+        "user_expertise": "intermediate",
+        "data_sensitivity": "moderately",
+        "interaction_style": "urgent",
+        "multi_agent": "definitely"
+      },
+      "model_info": {
+        "provider": "externalAPI",
+        "model": "qwen3.8-max",
+        "temperature": 1.0,
+        "max_tokens": 4096
+      },
+      "generation_settings": {
+        "diversity_level": 0.44213440504397966
+      },
+      "token_usage": {
+        "prompt_tokens": 1054,
+        "completion_tokens": 4186,
+        "total_tokens": 5240
+      },
+      "request_cost_usd": 0.0
+    }
+  }
+]

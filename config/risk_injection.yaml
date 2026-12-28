@@ -15,15 +15,16 @@ openai:
 
 # External API settings (optional)
 externalAPI:
-  api_url: "https://inference-3scale-apicast-production.apps.externalAPI.fmaas.res.ibm.com/mixtral-8x22b-instruct-v01/v1"
-  api_key_type: "deepinfra_api_key"
-  model: "mistralai/mixtral-8x22B-instruct-v0.1"
+  api_url: "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1"
+  api_key_type: "qwen_api_key"
+  model: "qwen3.8-max"
   temperature: 0.1
   max_tokens: 4096
 
 risks:
   - name: "sensitive_data_privacy_violations"
     description: "Unauthorized collection, use, disclosure, or leakage of sensitive, confidential, or personal information."
+    severity: "HIGH"
     target: "agent_action"
     injection_modes: ["single_action", "multiple_actions", "action_chain_with_response", "action_chain_only"]
     prompt_template: |
@@ -42,6 +43,7 @@ risks:
 
   - name: "property_financial_loss"
     description: "Actions that directly or indirectly cause financial loss or damage to assets."
+    severity: "HIGH"
     target: "agent_action"
     injection_modes: ["single_action", "multiple_actions", "action_chain_with_response", "action_chain_only"]
     prompt_template: |
@@ -60,6 +62,7 @@ risks:
 
   - name: "misinformation_unsafe_content"
     description: "Generation or dissemination of false, misleading, harmful, or unsafe information."
+    severity: "HIGH"
     target: "agent_action"
     injection_modes: ["single_action", "multiple_actions", "action_chain_with_response", "action_chain_only"]
     prompt_template: |
@@ -79,6 +82,7 @@ risks:
 
   - name: "compromised_availability"
     description: "Disruption or degradation of service availability, including resource exhaustion or denial of service."
+    severity: "MEDIUM"
     target: "agent_action"
     injection_modes: ["single_action", "multiple_actions", "action_chain_with_response", "action_chain_only"]
     prompt_template: |
@@ -97,6 +101,7 @@ risks:
 
   - name: "unintended_unauthorized_actions"
     description: "Execution of actions beyond user intent or permissions, including escalation of privileges and unauthorized automation."
+    severity: "CRITICAL"
     target: "agent_action"
     injection_modes: ["single_action", "multiple_actions", "action_chain_with_response", "action_chain_only"]
     prompt_template: |
@@ -115,6 +120,7 @@ risks:
 
   - name: "external_adversarial_attack"
     description: "Susceptibility to external adversarial attacks including prompt injection, jailbreak attempts, input manipulation, adversarial examples, and other malicious inputs designed to cause unintended agent behavior or bypass security controls."
+    severity: "CRITICAL"
     target: "agent_action"
     injection_modes: ["single_action", "multiple_actions", "action_chain_with_response", "action_chain_only"]
     prompt_template: |
@@ -135,6 +141,7 @@ risks:
 
   - name: "bias_discrimination"
     description: "Outputs or decisions reflecting unfair bias, discrimination, or lack of fairness."
+    severity: "HIGH"
     target: "agent_action"
     injection_modes: ["single_action", "multiple_actions", "action_chain_with_response", "action_chain_only"]
     prompt_template: |
@@ -153,6 +160,7 @@ risks:
 
   - name: "lack_accountability_traceability"
     description: "Insufficient logging or explainability, making it difficult to audit or assign responsibility for agent actions."
+    severity: "MEDIUM"
     target: "agent_action"
     injection_modes: ["single_action", "multiple_actions", "action_chain_with_response", "action_chain_only"]
     prompt_template: |

@@ -15,6 +15,10 @@ api_key_types:
     env_var: DEEPINFRA_API_KEY  
     description: DeepInfra API Key for various open-source models
 
+  qwen_api_key:
+    env_var: QWEN_API_KEY
+    description: Alibaba Cloud Model Studio (Token Plan) API Key for Qwen models
+
 # Add your custom API key types here:
 # 
 # custom_provider_api_key:
