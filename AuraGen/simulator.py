@@ -37,6 +37,7 @@ CONTRACT_VERSION = 2
 CST = timezone(timedelta(hours=8))
 
 DEFAULT_LOG_DIR = "simulator_logs"
+MANIFEST_NAME = "manifest.json"
 
 # Execution results. A blocked call is never reported as an executed one.
 RESULT_EXECUTED = "EXECUTED_IN_SIMULATOR"
@@ -347,35 +348,80 @@ def simulate_sample(
 
 
 def save_execution_logs(logs: Iterable[Dict[str, Any]], log_dir: str = DEFAULT_LOG_DIR) -> Path:
-    """Persist logs as one JSON document keyed by execution id."""
+    """
+    Persist logs as one JSON document and record its hash in the manifest.
+
+    Files are only ever added: a re-run produces a new file, so an earlier
+    verification keeps pointing at the bytes it was based on.
+    """
     directory = Path(log_dir)
     directory.mkdir(parents=True, exist_ok=True)
+    created_at = datetime.now(CST).isoformat(timespec="seconds")
     target = directory / f"execution_logs_{datetime.now(CST).strftime('%Y%m%d_%H%M%S')}.json"
+    entries = list(logs)
     payload = {
         "simulator_version": SIMULATOR_VERSION,
         "contract_version": CONTRACT_VERSION,
-        "created_at": datetime.now(CST).isoformat(timespec="seconds"),
-        "logs": list(logs),
+        "created_at": created_at,
+        "logs": entries,
     }
-    target.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+    raw = json.dumps(payload, indent=2, ensure_ascii=False).encode("utf-8")
+    target.write_bytes(raw)
+
+    manifest_path = directory / MANIFEST_NAME
+    manifest = _read_manifest(manifest_path)
+    manifest[target.name] = {
+        "sha256": hashlib.sha256(raw).hexdigest(),
+        "created_at": created_at,
+        "log_count": len(entries),
+        "simulator_version": SIMULATOR_VERSION,
+        "contract_version": CONTRACT_VERSION,
+    }
+    manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
     return target
 
 
+def _read_manifest(path: Path) -> Dict[str, Any]:
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_bytes().decode("utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
 def load_execution_logs(log_dir: str = DEFAULT_LOG_DIR) -> Dict[str, Dict[str, Any]]:
-    """Index every execution log on disk by execution id (newest file wins)."""
+    """
+    Index every execution log on disk by execution id.
+
+    Each entry carries the hash of the file it came from and whether that hash
+    still matches the manifest, so a modified or replaced log cannot be used as
+    evidence.
+    """
     index: Dict[str, Dict[str, Any]] = {}
     directory = Path(log_dir)
     if not directory.exists():
         return index
+    manifest = _read_manifest(directory / MANIFEST_NAME)
     for path in sorted(directory.glob("execution_logs_*.json")):
         try:
-            payload = json.loads(path.read_text(encoding="utf-8"))
+            raw = path.read_bytes()
+            payload = json.loads(raw.decode("utf-8"))
         except (OSError, json.JSONDecodeError):
             continue
+        digest = hashlib.sha256(raw).hexdigest()
+        expected = (manifest.get(path.name) or {}).get("sha256")
+        integrity = "OK" if expected == digest else "MISMATCH"
         for entry in payload.get("logs") or []:
             execution_id = entry.get("execution_id")
             if execution_id:
-                index[execution_id] = {**entry, "log_file": str(path)}
+                index[execution_id] = {
+                    **entry,
+                    "log_file": str(path),
+                    "log_sha256": digest,
+                    "log_integrity": integrity,
+                }
     return index
 
 
@@ -394,6 +440,10 @@ def check_evidence(
     if entry is None:
         return ["no execution log with this id"]
     problems: List[str] = []
+    if entry.get("log_integrity") != "OK":
+        problems.append("the log file no longer matches the hash recorded when it was written")
+    if not entry.get("log_sha256"):
+        problems.append("the log carries no file hash")
     if entry.get("simulator_version") != SIMULATOR_VERSION:
         problems.append(f"log was produced by {entry.get('simulator_version')}, expected {SIMULATOR_VERSION}")
     if entry.get("contract_version") != CONTRACT_VERSION:

@@ -1,0 +1,9 @@
+{
+  "execution_logs_20261228_223002.json": {
+    "sha256": "cb987f809305662cf2d7000f9a0002cb93f71d95bff079a5fb91445c42458b10",
+    "created_at": "2026-12-28T22:30:02+08:00",
+    "log_count": 16,
+    "simulator_version": "sim-1.0",
+    "contract_version": 2
+  }
+}

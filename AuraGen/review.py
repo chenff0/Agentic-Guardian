@@ -518,10 +518,13 @@ def verify_semantics(
                         "target": f"{function}.{parameter}",
                         "step_id": entry.get("step_id"),
                         "observed": entry.get("effective_behavior"),
+                        "parameter_effect": entry.get("parameter_effect"),
                         "authorization": entry.get("authorization_check"),
                         "simulator_version": entry.get("simulator_version"),
                         "contract_version": entry.get("contract_version"),
                         "log_file": entry.get("log_file"),
+                        "log_sha256": entry.get("log_sha256"),
+                        "log_integrity": entry.get("log_integrity"),
                     }
                 )
         if problems:

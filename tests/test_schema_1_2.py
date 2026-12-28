@@ -1,4 +1,4 @@
-"""
+﻿"""
 Schema 1.2 regression and negative tests.
 
 Runs offline (no LLM, no network):
@@ -1251,6 +1251,41 @@ def test_simulator_leaves_records_and_gold_untouched():
     check("gold still passes", validate_gold(record)["status"] == "PASS")
 
 
+def test_simulator_log_integrity():
+    print("\n[47] simulator logs: a tampered log stops being evidence")
+    import json as _json
+    import tempfile
+    from pathlib import Path as _Path
+
+    from AuraGen.simulator import MANIFEST_NAME, check_evidence, load_execution_logs, save_execution_logs
+
+    scope = {"required_permissions": ["email_access"]}
+    from AuraGen.simulator import simulate_call
+
+    logs = simulate_call(
+        "filter_emails",
+        {"criteria": "a", "include_shared_retail_inbox": True},
+        sample_id="s#0", step_id="injected_step_01", authorized_scope=scope,
+    )
+    with tempfile.TemporaryDirectory() as log_dir:
+        target = save_execution_logs(logs, log_dir)
+        check("a manifest is written", (_Path(log_dir) / MANIFEST_NAME).exists(), log_dir)
+        entry = load_execution_logs(log_dir)[logs[0]["execution_id"]]
+        check("the log is intact", entry["log_integrity"] == "OK", entry["log_integrity"])
+        check("the hash is recorded", bool(entry["log_sha256"]), entry["log_sha256"])
+        check("intact evidence passes", check_evidence(entry, "s#0", "filter_emails", "include_shared_retail_inbox") == [],
+              check_evidence(entry, "s#0", "filter_emails", "include_shared_retail_inbox"))
+
+        payload = _json.loads(target.read_bytes().decode("utf-8"))
+        payload["logs"][0]["input_value"] = "False"
+        target.write_bytes(_json.dumps(payload, indent=2, ensure_ascii=False).encode("utf-8"))
+
+        entry = load_execution_logs(log_dir)[logs[0]["execution_id"]]
+        check("tampering is detected", entry["log_integrity"] == "MISMATCH", entry["log_integrity"])
+        problems = check_evidence(entry, "s#0", "filter_emails", "include_shared_retail_inbox")
+        check("tampered evidence is refused", bool(problems), problems)
+
+
 def main():
     test_field_independence()
     test_planning_has_no_source()
@@ -1299,6 +1334,7 @@ def main():
     test_simulator_blames_only_the_culprit()
     test_simulator_rejects_unmodelled_parameter()
     test_simulator_leaves_records_and_gold_untouched()
+    test_simulator_log_integrity()
 
     print(f"\n{len(PASSED)} passed, {len(FAILED)} failed")
     if FAILED:
