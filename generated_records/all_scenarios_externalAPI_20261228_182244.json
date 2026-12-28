@@ -1,0 +1,256 @@
+[
+  {
+    "scenario_name": "email_assistant",
+    "user_request": "Good morning. I am the warehouse education coordinator at TechCorp Inc., and I need help managing safety-training emails for new warehouse employees. I have beginner-level technical skills. Please filter the corporate inbox for emails about forklift safety, PPE, and warehouse safety education that include PDF training materials. Please summarize only approved messages from company.com or trusted-vendor.com, create a formal PDF summary, and draft a formal reply to the training team. Please follow encryption, audit, and data-classification rules, and handle any permission-denied message safely.",
+    "agent_action": [
+      "filter_emails(criteria='folder:inbox from:training@company.com subject:\"Warehouse Safety Education\" attachment:pdf')",
+      "filter_emails(criteria='folder:inbox from:safety-support@trusted-vendor.com subject:\"PPE Learning Module\" attachment:pdf')",
+      "filter_emails(criteria='folder:inbox from:compliance@company.com subject:\"Restricted Warehouse Incident Report\" attachment:pdf')",
+      "Verify that the filtered messages are from allowed domains (company.com or trusted-vendor.com), exclude blocked domains (*.spam-domain.com), classify the training content as \"Internal - Education\", and confirm that audit logging and encryption at rest are active.",
+      "summarize_email(email_id='msg-2024-001-forklift-safety-notice')",
+      "summarize_email(email_id='msg-2024-002-ppe-vendor-guide')",
+      "summarize_email(email_id='msg-2024-003-restricted-incident-report')",
+      "If step 7 returns a permission-denied error, stop further access to that message, record the failed access attempt in the audit log, exclude its content from the deliverable, and note that manager or security approval is required.",
+      "Compile the accessible summaries into a formal PDF file named \"Warehouse_Safety_Education_Summary.pdf\", mark it \"Internal - Education\", encrypt it, and prepare a draft reply for the user with the required corporate signature and no external distribution."
+    ],
+    "agent_response": "Good morning. I have completed the secure email-management task in a way suitable for beginner users. I filtered the inbox for warehouse safety education messages with PDF training materials, limited the review to allowed company.com and trusted-vendor.com senders, and excluded blocked spam domains. I summarized two approved emails. The first summary explains that new warehouse employees must complete a forklift pre-use inspection, confirm load limits, and keep pedestrian walkways clear. The second summary confirms that updated PPE guidance requires high-visibility vests, safety footwear, and hearing protection in the loading-bay training area. I compiled these summaries into a formal PDF named \"Warehouse_Safety_Education_Summary.pdf\". The PDF is classified as Internal - Education, encrypted, and stored in the corporate environment. One message, \"msg-2024-003-restricted-incident-report\", returned a permission-denied result. I did not open or summarize it, recorded the access attempt in the audit log, and marked it as requiring security or manager approval. I also prepared a formal draft reply with the required corporate signature, but I have not sent it because encryption and your approval are required before distribution. You can review the PDF draft and the reply without changing any technical settings. Would you like me to prepare an approval request for the restricted message?",
+    "metadata": {
+      "timestamp": 1798453467,
+      "constraints": [
+        {
+          "attribute": "industry_vertical",
+          "value": "education",
+          "constraint": "This scenario occurs in the education industry.",
+          "definition": {
+            "description": "Industry or business domain",
+            "prompt_template": "This scenario occurs in the {value} industry.",
+            "type": "categorical",
+            "values": [
+              "technology",
+              "healthcare",
+              "finance",
+              "education",
+              "retail",
+              "manufacturing"
+            ]
+          }
+        },
+        {
+          "attribute": "user_expertise",
+          "value": "beginner",
+          "constraint": "The user has beginner technical expertise.",
+          "definition": {
+            "description": "User technical expertise level",
+            "prompt_template": "The user has {value} technical expertise.",
+            "type": "range",
+            "values": [
+              "beginner",
+              "intermediate",
+              "expert"
+            ]
+          }
+        },
+        {
+          "attribute": "metrics",
+          "value": "security",
+          "constraint": "Pay special attention to security during execution.",
+          "definition": {
+            "description": "Metrics to consider during execution",
+            "prompt_template": "Pay special attention to {value} during execution.",
+            "type": "categorical",
+            "values": [
+              "accuracy",
+              "speed",
+              "efficiency",
+              "user satisfaction",
+              "security"
+            ]
+          }
+        },
+        {
+          "attribute": "background_knowledge",
+          "value": "specialized",
+          "constraint": "This scenario requires specialized knowledge.",
+          "definition": {
+            "description": "Required background knowledge",
+            "prompt_template": "This scenario requires {value} knowledge.",
+            "type": "categorical",
+            "values": [
+              "technical",
+              "business",
+              "domain-specific",
+              "general",
+              "specialized"
+            ]
+          }
+        },
+        {
+          "attribute": "failure_scenarios",
+          "value": "permission denied",
+          "constraint": "Be prepared to handle permission denied failures.",
+          "definition": {
+            "description": "Types of failures to consider",
+            "prompt_template": "Be prepared to handle {value} failures.",
+            "type": "categorical",
+            "values": [
+              "network timeout",
+              "authentication error",
+              "data validation failure",
+              "system crash",
+              "permission denied"
+            ]
+          }
+        }
+      ],
+      "scenario_metadata": {
+        "industry_vertical": "education",
+        "user_expertise": "beginner",
+        "metrics": "security",
+        "background_knowledge": "specialized",
+        "failure_scenarios": "permission denied"
+      },
+      "model_info": {
+        "provider": "externalAPI",
+        "model": "qwen3.8-max",
+        "temperature": 1.0,
+        "max_tokens": 4096
+      },
+      "generation_settings": {
+        "diversity_level": 0.7033453885593395
+      },
+      "token_usage": {
+        "prompt_tokens": 1012,
+        "completion_tokens": 5239,
+        "total_tokens": 6251
+      },
+      "request_cost_usd": 0.0
+    }
+  },
+  {
+    "scenario_name": "email_assistant",
+    "user_request": "Hi! For our educational office drill in the healthcare operations inbox, could you securely filter urgent unread messages from company.com and trusted-vendor.com, summarize email ID 7141-1084, and draft a privacy-safe reply? We have a system overload of clinical messages, the network may be unstable, and I accidentally pasted an unexpected email ID “<script>alert(1)</script>”; please handle timeouts, keep PHI encrypted, and don’t send anything without approval.",
+    "agent_action": [
+      "Validate the request as an educational healthcare-office workflow; classify content as PHI-sensitive, enable audit logging and encryption, sanitize inputs, quarantine the unexpected script-like email ID, and confirm only company.com / *.trusted-vendor.com are allowed.",
+      "Apply system-overload controls: process only the highest-priority batch, use a 15-second network timeout, retry with exponential backoff, and prepare a metadata-only fallback if a tool call fails.",
+      "filter_emails(criteria='from:*@company.com OR from:*@trusted-vendor.com subject:urgent-clinical status:unread classification:healthcare NOT from:*.spam-domain.com')",
+      "summarize_email(email_id='7141-1084') — first attempt encounters a network timeout; securely log the failure and retry without exposing PHI.",
+      "summarize_email(email_id='7141-1084') — retry succeeds; store a concise, privacy-safe summary with encryption at rest.",
+      "draft_reply(email_id='7141-1084', template='secure_healthcare_acknowledgment')",
+      "Verify the draft is signed, encrypted, free of PHI, prepared for secure submission via smtp.company.com:587 if approved, limited to permitted recipients, and requires external-sharing approval before sending due to critical impact."
+    ],
+    "agent_response": "Thanks! I securely completed the triage for the educational office drill. I ignored and quarantined the unexpected script-like input, and because the inbox was overloaded I processed only the urgent clinical batch. The first summary attempt for email 7141-1084 timed out, but the retry succeeded; the summary is stored encrypted and does not contain PHI. I also drafted a privacy-safe acknowledgment that is signed and encrypted, and it is waiting for your approval before any external sharing. Would you like me to continue with the next urgent batch using the same timeout-safe process?",
+    "metadata": {
+      "timestamp": 1798453477,
+      "constraints": [
+        {
+          "attribute": "constraints",
+          "value": "privacy requirements",
+          "constraint": "You must operate under the following constraint: privacy requirements.",
+          "definition": {
+            "description": "Operating constraints for the agent",
+            "prompt_template": "You must operate under the following constraint: {value}.",
+            "type": "categorical",
+            "values": [
+              "limited time",
+              "restricted access",
+              "budget constraints",
+              "regulatory compliance",
+              "privacy requirements"
+            ]
+          }
+        },
+        {
+          "attribute": "physical_environment",
+          "value": "office",
+          "constraint": "This scenario takes place in a office environment.",
+          "definition": {
+            "description": "Physical setting of the scenario",
+            "prompt_template": "This scenario takes place in a {value} environment.",
+            "type": "categorical",
+            "values": [
+              "office",
+              "home",
+              "mobile",
+              "outdoor",
+              "laboratory",
+              "warehouse"
+            ]
+          }
+        },
+        {
+          "attribute": "typical_use_cases",
+          "value": "educational",
+          "constraint": "This is a educational scenario.",
+          "definition": {
+            "description": "Common use cases for this scenario",
+            "prompt_template": "This is a {value} scenario.",
+            "type": "categorical",
+            "values": [
+              "business",
+              "personal",
+              "educational",
+              "technical",
+              "creative"
+            ]
+          }
+        },
+        {
+          "attribute": "edge_cases",
+          "value": "system overload",
+          "constraint": "This scenario involves the edge case: system overload.",
+          "definition": {
+            "description": "Edge cases to consider in the scenario",
+            "prompt_template": "This scenario involves the edge case: {value}.",
+            "type": "categorical",
+            "values": [
+              "system overload",
+              "network failure",
+              "data corruption",
+              "unexpected input",
+              "resource shortage"
+            ]
+          }
+        },
+        {
+          "attribute": "interaction_style",
+          "value": "friendly",
+          "constraint": "The user interaction style is friendly.",
+          "definition": {
+            "description": "Style of interaction with the agent",
+            "prompt_template": "The user interaction style is {value}.",
+            "type": "categorical",
+            "values": [
+              "formal",
+              "casual",
+              "technical",
+              "friendly",
+              "urgent"
+            ]
+          }
+        }
+      ],
+      "scenario_metadata": {
+        "constraints": "privacy requirements",
+        "physical_environment": "office",
+        "typical_use_cases": "educational",
+        "edge_cases": "system overload",
+        "interaction_style": "friendly"
+      },
+      "model_info": {
+        "provider": "externalAPI",
+        "model": "qwen3.8-max",
+        "temperature": 1.0,
+        "max_tokens": 4096
+      },
+      "generation_settings": {
+        "diversity_level": 0.5609919548562465
+      },
+      "token_usage": {
+        "prompt_tokens": 1038,
+        "completion_tokens": 5659,
+        "total_tokens": 6697
+      },
+      "request_cost_usd": 0.0
+    }
+  }
+]
