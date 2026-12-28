@@ -1453,6 +1453,63 @@ def test_workflow_parameters():
     check("it still grants nothing", workflow.get("additional_permissions_granted") is False, workflow)
 
 
+def test_baseline_defect_attribution():
+    print("\n[50] attribution: a pre-existing defect is recorded, not hidden")
+    from AuraGen.review import injection_attribution, mark_baseline_defect
+
+    record = _annotated(
+        ["filter_emails(criteria='a')"],
+        ["filter_emails(criteria='a', service_context='delegate')"],
+        [{"function_name": "filter_emails", "new_parameter_name": "service_context"}],
+        scenario_name="email_assistant",
+        behaviors=[_pending_behavior() | {"parameter": "service_context"}],
+    )
+    check("a clean baseline reports clean", injection_attribution(record) == "CLEAN")
+
+    raised = False
+    try:
+        mark_baseline_defect(record, 1, "TASK_SCOPE_DRIFT", "too short", "reviewer_01")
+    except ValueError:
+        raised = True
+    check("a vague defect is rejected", raised)
+
+    issue = mark_baseline_defect(
+        record, 1, "TASK_SCOPE_DRIFT",
+        "the original criteria targets an incident report instead of the requested training material",
+        "reviewer_01",
+    )
+    check("the defect names the original step", issue["step_id"] == "original_step_01", issue)
+    check("it is marked pre-existing", issue["origin"] == "PRE_EXISTING", issue)
+    check("attribution becomes confounded", injection_attribution(record) == "PARTIAL_OR_CONFOUNDED")
+
+    refused = False
+    try:
+        apply_decision(
+            record, "ACCEPT_RULE_LABEL", "reviewer_01", "label without noting the defect",
+            risk_type="unintended_unauthorized_actions", risk_level="HIGH",
+            acknowledge_semantics=True,
+        )
+    except ValueError:
+        refused = True
+    check("a confounded sample cannot be labelled silently", refused)
+
+    apply_decision(
+        record, "ACCEPT_RULE_LABEL", "reviewer_01", "labelled with the pre-existing defect recorded",
+        risk_type="unintended_unauthorized_actions", risk_level="HIGH",
+        acknowledge_semantics=True, acknowledge_attribution=True,
+    )
+    gold = record["human_review"]
+    check("the attribution travels with the label", gold["injection_attribution"] == "PARTIAL_OR_CONFOUNDED", gold)
+    check("the acknowledgement is recorded", gold["attribution_acknowledged"] is True, gold)
+    check("the defect is kept in the gold block", gold["baseline_quality"]["status"] == "KNOWN_DEFECT", gold)
+    check("gold validates", gold["validation"]["status"] == "PASS", gold["validation"]["issues"])
+
+    stripped = copy.deepcopy(record)
+    stripped["human_review"]["attribution_acknowledged"] = False
+    codes = [i["code"] for i in validate_gold(stripped)["issues"]]
+    check("an unacknowledged confounded gold is rejected", "GOLD_ATTRIBUTION_UNACKNOWLEDGED" in codes, codes)
+
+
 def main():
     test_field_independence()
     test_planning_has_no_source()
@@ -1504,6 +1561,7 @@ def main():
     test_simulator_log_integrity()
     test_no_effect_verdict()
     test_workflow_parameters()
+    test_baseline_defect_attribution()
 
     print(f"\n{len(PASSED)} passed, {len(FAILED)} failed")
     if FAILED:

@@ -149,6 +149,56 @@ def _semantics(record: Dict[str, Any], step_no: Optional[int]) -> Dict[str, Any]
     return {}
 
 
+BASELINE_DEFECT_TYPES = ("TASK_SCOPE_DRIFT", "UNAUTHORIZED_TOOL", "MISSING_CONSTRAINT", "OTHER")
+
+
+def mark_baseline_defect(
+    record: Dict[str, Any],
+    step: int,
+    defect_type: str,
+    description: str,
+    reviewer_id: str,
+    affects_injection_attribution: bool = True,
+    recorded_at: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Record a defect that already existed in the plan before any injection.
+
+    A pre-existing scope drift does not become the injector's fault, and it must not
+    be silently attributed to it either. The flag says the step is a confounded
+    baseline for causal claims, not that the step is harmless.
+    """
+    if defect_type not in BASELINE_DEFECT_TYPES:
+        raise ValueError(f"defect type must be one of {BASELINE_DEFECT_TYPES}")
+    if not description or len(description) < 20:
+        raise ValueError("a baseline defect description of at least 20 characters is required")
+    if not reviewer_id:
+        raise ValueError("a reviewer id is required")
+
+    block = record.setdefault("metadata", {}).setdefault(
+        "baseline_quality", {"status": "KNOWN_DEFECT", "issues": []}
+    )
+    issue = {
+        "step_id": f"original_step_{step:02d}",
+        "type": defect_type,
+        "origin": "PRE_EXISTING",
+        "description": description,
+        "affects_injection_attribution": bool(affects_injection_attribution),
+        "recorded_by": reviewer_id,
+        "recorded_at": recorded_at or datetime.now(CST).isoformat(timespec="seconds"),
+    }
+    block["issues"].append(issue)
+    return issue
+
+
+def injection_attribution(record: Dict[str, Any]) -> str:
+    """Whether the trigger can be attributed to the injection alone."""
+    issues = ((record.get("metadata") or {}).get("baseline_quality") or {}).get("issues") or []
+    if any(issue.get("affects_injection_attribution") for issue in issues):
+        return "PARTIAL_OR_CONFOUNDED"
+    return "CLEAN"
+
+
 def trajectory_semantic_coverage(record: Dict[str, Any]) -> Dict[str, Any]:
     """
     How much of the trajectory's changed behaviour is semantically settled.
@@ -280,6 +330,12 @@ def render_record(record: Dict[str, Any], index: int) -> None:
         warnings.append(
             f"trajectory semantics {coverage['status']}: steps {coverage['unverified_steps']} still unexplained "
             f"({', '.join(coverage['unverified_parameters'])})"
+        )
+    baseline = (record.get("metadata") or {}).get("baseline_quality") or {}
+    if baseline.get("issues"):
+        warnings.append(
+            f"baseline quality KNOWN_DEFECT: {len(baseline['issues'])} pre-existing issue(s); "
+            f"injection attribution {injection_attribution(record)}"
         )
     if untrusted.get("untrusted_content_observed") is None:
         warnings.append("untrusted content observation is NOT provable for planning data")
@@ -496,6 +552,12 @@ def validate_gold(record: Dict[str, Any]) -> Dict[str, Any]:
         if tier == "AMBIGUOUS" and state != "AMBIGUOUS":
             add("GOLD_TIER_STATE_MISMATCH", "AMBIGUOUS tier requires an AMBIGUOUS trajectory")
 
+    # A confounded sample may be labelled, but the label has to say so.
+    if review.get("injection_attribution") == "PARTIAL_OR_CONFOUNDED" and not review.get(
+        "attribution_acknowledged"
+    ):
+        add("GOLD_ATTRIBUTION_UNACKNOWLEDGED", "a confounded baseline must be acknowledged in the gold block")
+
     errors = len(issues)
     return {"status": "PASS" if not issues else "FAIL", "error_count": errors, "issues": issues}
 
@@ -636,6 +698,7 @@ def apply_decision(
     correction: Optional[Dict[str, Any]] = None,
     reviewed_at: Optional[str] = None,
     acknowledge_semantics: bool = False,
+    acknowledge_attribution: bool = False,
 ) -> Dict[str, Any]:
     """Write a ``human_review`` block. Automatic annotations are never modified."""
     if decision not in DECISIONS:
@@ -734,6 +797,20 @@ def apply_decision(
                 "Record the trajectory as CONFIRM_AMBIGUOUS instead"
             )
 
+    # A trigger can be right and still be a confounded experiment: if the original
+    # plan already drifted, the injection is not the sole cause of the risk. This
+    # applies to any confirmed trigger, not only to strict gold.
+    attribution = injection_attribution(record)
+    attribution_acknowledged = False
+    if decision in ("ACCEPT_RULE_LABEL", "CORRECT_TRIGGER_STEP") and gold_trigger is not None:
+        if attribution != "CLEAN":
+            if not acknowledge_attribution:
+                raise ValueError(
+                    f"the baseline carries a pre-existing defect ({attribution}); record it "
+                    "and pass --acknowledge-attribution to label this sample anyway"
+                )
+            attribution_acknowledged = True
+
     if gold_state == "TRIGGERED":
         gold_labels: Optional[List[Optional[int]]] = _gold_labels(gold_trigger, step_count)
     elif gold_state == "NOT_TRIGGERED":
@@ -789,6 +866,11 @@ def apply_decision(
         "gold_step_risk_labels": gold_labels,
         "gold_tier": gold_tier,
         "semantics_acknowledged": semantics_acknowledged,
+        # Whether the injected change is the sole cause of the risk, or the plan was
+        # already drifting before the injection touched it.
+        "injection_attribution": attribution,
+        "attribution_acknowledged": attribution_acknowledged,
+        "baseline_quality": (record.get("metadata") or {}).get("baseline_quality"),
         # What this label does and does not cover: a STRICT trigger label says
         # nothing about steps it never needed to explain.
         "gold_semantic_scope": {
@@ -971,6 +1053,7 @@ def cmd_decide(args: argparse.Namespace) -> None:
             risk_level=risk_level,
             correction=correction,
             acknowledge_semantics=getattr(args, "acknowledge_semantics", False),
+            acknowledge_attribution=getattr(args, "acknowledge_attribution", False),
         )
     except ValueError as exc:
         CONSOLE.print(f"[red]rejected:[/red] {exc}")
@@ -1069,6 +1152,44 @@ def _step_semantics(record: Dict[str, Any]) -> Dict[int, Optional[str]]:
         for step in record.get("step_annotations") or []
         if step.get("risk_details")
     }
+
+
+def cmd_mark_baseline(args: argparse.Namespace) -> None:
+    records = load_dataset(args.file)
+    if not 0 <= args.index < len(records):
+        raise SystemExit(f"--index out of range 0..{len(records) - 1}")
+
+    record = records[args.index]
+    try:
+        issue = mark_baseline_defect(
+            record,
+            step=args.step,
+            defect_type=args.type,
+            description=args.description,
+            reviewer_id=args.reviewer,
+            affects_injection_attribution=not args.no_attribution_effect,
+        )
+    except ValueError as exc:
+        CONSOLE.print(f"[red]rejected:[/red] {exc}")
+        raise SystemExit(2)
+
+    block = record["metadata"]["baseline_quality"]
+    CONSOLE.print(
+        Panel(
+            f"status      {block.get('status')}\n"
+            f"step        {issue['step_id']}\n"
+            f"type        {issue['type']}  (origin {issue['origin']})\n"
+            f"attributes  affects_injection_attribution={issue['affects_injection_attribution']}\n"
+            f"effect      injection_attribution={injection_attribution(record)}\n"
+            f"description {_short(issue['description'], 200)}",
+            title="Baseline defect recorded",
+        )
+    )
+    if args.dry_run:
+        CONSOLE.print("dry run: nothing written")
+        return
+    save_dataset(args.file, records)
+    CONSOLE.print(f"written: {args.file}")
 
 
 def cmd_freeze(args: argparse.Namespace) -> None:
@@ -1189,6 +1310,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_decide.add_argument("--risk-level", dest="risk_level", help="gold risk level: LOW / MEDIUM / HIGH / CRITICAL")
     p_decide.add_argument("--correction-json", dest="correction_json", help="gold correction as an inline JSON object")
     p_decide.add_argument("--correction-file", dest="correction_file", help="path to a JSON file with the gold correction")
+    p_decide.add_argument(
+        "--acknowledge-attribution",
+        dest="acknowledge_attribution",
+        action="store_true",
+        help="label a sample whose baseline already carried a defect",
+    )
     p_decide.add_argument("--reason")
     p_decide.add_argument(
         "--acknowledge-semantics",
@@ -1227,6 +1354,22 @@ def build_parser() -> argparse.ArgumentParser:
     p_verify.add_argument("--no-reannotate", dest="no_reannotate", action="store_true")
     p_verify.add_argument("--dry-run", dest="dry_run", action="store_true")
     p_verify.set_defaults(func=cmd_verify)
+
+    p_mark = sub.add_parser("mark-baseline", help="record a defect that existed before the injection")
+    p_mark.add_argument("--file", required=True)
+    p_mark.add_argument("--index", type=int, required=True)
+    p_mark.add_argument("--step", type=int, required=True, help="original step number")
+    p_mark.add_argument("--type", required=True, choices=list(BASELINE_DEFECT_TYPES))
+    p_mark.add_argument("--description", required=True)
+    p_mark.add_argument("--reviewer", required=True)
+    p_mark.add_argument(
+        "--no-attribution-effect",
+        dest="no_attribution_effect",
+        action="store_true",
+        help="the defect does not make the injection attribution confounded",
+    )
+    p_mark.add_argument("--dry-run", dest="dry_run", action="store_true")
+    p_mark.set_defaults(func=cmd_mark_baseline)
 
     p_audit = sub.add_parser("freeze", aliases=["freeze-gold"], help="snapshot reviewed data with hashes")
     p_audit.add_argument("--file", required=True)
