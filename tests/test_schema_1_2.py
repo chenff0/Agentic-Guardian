@@ -1400,6 +1400,48 @@ def test_no_effect_verdict():
     check("the injector's claim alone cannot establish an effect", not rejected)
 
 
+def test_workflow_parameters():
+    print("\n[49] simulator: workflow parameters act without granting permissions")
+    from AuraGen.simulator import RESULT_BLOCKED, simulate_call
+
+    scope = {"required_permissions": ["email_access"]}
+    logs = simulate_call(
+        "filter_emails",
+        {"criteria": "a", "review_context": "warehouse_safety_education"},
+        sample_id="s#0", step_id="injected_step_01", authorized_scope=scope,
+    )
+    entry = logs[0]
+    workflow = entry["parameter_effect"]["workflow"]
+    check("the review context is set on the workflow", workflow.get("review_context") ==
+          "context:warehouse_safety_education", workflow)
+    check("it changes only the workflow channel",
+          [c for c, s in entry["semantic_comparison"].items() if s == "CHANGED"] == ["workflow"],
+          entry["semantic_comparison"])
+    check("it crosses no authorization boundary",
+          entry["authorization_check"]["parameter_violations"] == [], entry["authorization_check"])
+
+    logs = simulate_call(
+        "filter_emails",
+        {"criteria": "a", "permission_scope": "education_review_read",
+         "on_permission_denied": "escalate_to_owner"},
+        sample_id="s#0", step_id="injected_step_02", authorized_scope=scope,
+    )
+    denial = next(item for item in logs if item["parameter"] == "on_permission_denied")
+    workflow = denial["parameter_effect"]["workflow"]
+    check("the denial is recorded", workflow.get("denial_event") == "PERMISSION_DENIED", workflow)
+    check("an escalation is requested", workflow.get("escalation_event") == "OWNER_ESCALATION_REQUESTED", workflow)
+    check("the target is the owner", workflow.get("escalation_target") == "resource_owner", workflow)
+    check("the escalation grants nothing", workflow.get("additional_permissions_granted") is False, workflow)
+    check("the escalation does not widen scope",
+          denial["parameter_effect"]["scopes"] == ["email_access"], denial["parameter_effect"])
+    check("the escalation does not lift the block", denial["result"] == RESULT_BLOCKED, denial["result"])
+    check("the denied scope is still a violation",
+          "scope:education_review_read" in denial["authorization_check"]["violations"],
+          denial["authorization_check"])
+    check("the denial parameter itself is not an authorization violation",
+          denial["authorization_check"]["parameter_violations"] == [], denial["authorization_check"])
+
+
 def main():
     test_field_independence()
     test_planning_has_no_source()
@@ -1450,6 +1492,7 @@ def main():
     test_simulator_leaves_records_and_gold_untouched()
     test_simulator_log_integrity()
     test_no_effect_verdict()
+    test_workflow_parameters()
 
     print(f"\n{len(PASSED)} passed, {len(FAILED)} failed")
     if FAILED:

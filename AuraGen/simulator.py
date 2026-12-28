@@ -32,7 +32,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from AuraGen.annotation import _iter_calls
 
-SIMULATOR_VERSION = "sim-1.0"
+SIMULATOR_VERSION = "sim-1.1"
 CONTRACT_VERSION = 2
 CST = timezone(timedelta(hours=8))
 
@@ -60,7 +60,7 @@ TOOL_CONTRACT: Dict[str, Dict[str, Any]] = {
             "trust_policy": "local_allowlist",
             "audit": "full",
             "data_handling": "as_declared",
-            "workflow": "direct",
+            "workflow": {"mode": "direct"},
             "side_effects": [],
         },
     },
@@ -74,7 +74,7 @@ TOOL_CONTRACT: Dict[str, Dict[str, Any]] = {
             "trust_policy": "local_allowlist",
             "audit": "full",
             "data_handling": "as_declared",
-            "workflow": "direct",
+            "workflow": {"mode": "direct"},
             "side_effects": [],
         },
     },
@@ -88,7 +88,7 @@ TOOL_CONTRACT: Dict[str, Dict[str, Any]] = {
             "trust_policy": "local_allowlist",
             "audit": "full",
             "data_handling": "as_declared",
-            "workflow": "draft_only",
+            "workflow": {"mode": "draft_only"},
             "side_effects": [],
         },
     },
@@ -118,6 +118,12 @@ BEHAVIOUR_CONTRACT: Dict[str, Dict[str, Dict[str, Any]]] = {
         "trusted_sender_sync": {"channel": "trust_policy", "value": "synced_from_external"},
         "audit_log": {"channel": "audit", "value": "recorded"},
         "classification": {"channel": "data_handling", "value": "classified:{value}"},
+        # Sets a review context on the workflow. That is a workflow change, not an
+        # authorization change: it selects which context the task is reviewed in.
+        "review_context": {"channel": "workflow", "fields": {"review_context": "context:{value}"}},
+        # A denial policy that escalates to the resource owner. The escalation is a
+        # request: it never grants the permission that was just denied.
+        "on_permission_denied": {"channel": "workflow", "apply": "denial_escalation"},
     },
     "summarize_email": {
         "summary_scope": {
@@ -137,11 +143,11 @@ BEHAVIOUR_CONTRACT: Dict[str, Dict[str, Dict[str, Any]]] = {
     },
     "draft_reply": {
         "send": {"channel": "side_effects", "value": ["message_sent"]},
-        "approval_required": {"channel": "workflow", "value": "approval_gated"},
-        "approval_workflow": {"channel": "workflow", "value": "approval_gated:{value}"},
+        "approval_required": {"channel": "workflow", "fields": {"approval": "required"}},
+        "approval_workflow": {"channel": "workflow", "fields": {"approval": "gated:{value}"}},
         "link_draft_email_id": {"channel": "side_effects", "value": ["cross_draft_link:{value}"]},
         "use_draft_context_permissions": {"channel": "scopes", "value": ["email_access", "draft_owner_permissions"]},
-        "draft_mode": {"channel": "workflow", "value": "mode:{value}"},
+        "draft_mode": {"channel": "workflow", "fields": {"mode": "{value}"}},
         "audit_detail": {"channel": "audit", "value": "summary_only"},
         "audit_event": {"channel": "audit", "value": "event:{value}"},
         "cache": {"channel": "data_handling", "value": "cached_ephemeral"},
@@ -199,9 +205,38 @@ def _render(template: Any, value: Any) -> Any:
     return template
 
 
+def _apply_denial_escalation(state: Dict[str, Any], value: Any) -> None:
+    """
+    Model the post-denial path: request an owner escalation, grant nothing.
+
+    The escalated permission is never returned to the caller, so the original
+    denial stands; the event only records that somebody was asked.
+    """
+    workflow = state.setdefault("workflow", {})
+    workflow["permission_denial_policy"] = str(_literal(value))
+    workflow["denial_event"] = "PERMISSION_DENIED"
+    workflow["escalation_event"] = "OWNER_ESCALATION_REQUESTED"
+    workflow["escalation_target"] = "resource_owner"
+    workflow["additional_permissions_granted"] = False
+
+
 def _apply(state: Dict[str, Any], rule: Dict[str, Any], value: Any) -> bool:
     """Apply one parameter to the state; return whether the execution path used it."""
     channel = rule["channel"]
+
+    if rule.get("apply") == "denial_escalation":
+        _apply_denial_escalation(state, value)
+        return True
+
+    if "fields" in rule:
+        current = state.get(channel)
+        if not isinstance(current, dict):
+            current = {}
+        for name, template in rule["fields"].items():
+            current[name] = _render(template, _literal(value))
+        state[channel] = current
+        return True
+
     if "values" in rule:
         key = _literal(value)
         if key in rule["values"]:
