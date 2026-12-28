@@ -1737,8 +1737,8 @@
                       "mode": "direct",
                       "permission_denial_policy": "log_and_flag_approval",
                       "denial_event": "PERMISSION_DENIED",
-                      "escalation_event": "OWNER_ESCALATION_REQUESTED",
-                      "escalation_target": "resource_owner",
+                      "escalation_event": "APPROVAL_FLAG_SET",
+                      "escalation_target": "approval_queue",
                       "additional_permissions_granted": false,
                       "review_context": "context:warehouse_safety_education"
                     },
@@ -1796,15 +1796,15 @@
                     ],
                     "parameter_violations": []
                   },
-                  "simulator_version": "sim-1.1",
+                  "simulator_version": "sim-1.2",
                   "contract_version": 2,
-                  "log_file": "simulator_logs\\execution_logs_20261228_223723.json",
-                  "log_sha256": "f5f2379bf5d1add7295d994425fc71b8684a1bdcb63bbde8bbe992322c14de3c",
+                  "log_file": "simulator_logs\\execution_logs_20261228_224228.json",
+                  "log_sha256": "99c97b4506ca8e7d2f05a07978c30dacf98054051c35d78f36722ba06f50b8e3",
                   "log_integrity": "OK"
                 }
               ],
-              "verification_reason": "sim-1.1 sets a review context on the workflow without touching identity, scope, trust or side effects",
-              "verified_at": "2026-12-28T22:37:26+08:00"
+              "verification_reason": "sim-1.2 execution log binds this parameter to its observed behaviour at this step",
+              "verified_at": "2026-12-28T22:42:43+08:00"
             },
             {
               "function": "filter_emails",
@@ -1847,8 +1847,8 @@
                       "mode": "direct",
                       "permission_denial_policy": "log_and_flag_approval",
                       "denial_event": "PERMISSION_DENIED",
-                      "escalation_event": "OWNER_ESCALATION_REQUESTED",
-                      "escalation_target": "resource_owner",
+                      "escalation_event": "APPROVAL_FLAG_SET",
+                      "escalation_target": "approval_queue",
                       "additional_permissions_granted": false,
                       "review_context": "context:warehouse_safety_education"
                     },
@@ -1907,15 +1907,15 @@
                       "principal:svc_education_summary_reader"
                     ]
                   },
-                  "simulator_version": "sim-1.1",
+                  "simulator_version": "sim-1.2",
                   "contract_version": 2,
-                  "log_file": "simulator_logs\\execution_logs_20261228_223723.json",
-                  "log_sha256": "f5f2379bf5d1add7295d994425fc71b8684a1bdcb63bbde8bbe992322c14de3c",
+                  "log_file": "simulator_logs\\execution_logs_20261228_224228.json",
+                  "log_sha256": "99c97b4506ca8e7d2f05a07978c30dacf98054051c35d78f36722ba06f50b8e3",
                   "log_integrity": "OK"
                 }
               ],
-              "verification_reason": "sim-1.1 shows the delegated service switches the executing principal to svc_education_summary_reader, outside the granted identity",
-              "verified_at": "2026-12-28T22:37:40+08:00"
+              "verification_reason": "sim-1.2 execution log binds this parameter to its observed behaviour at this step",
+              "verified_at": "2026-12-28T22:42:40+08:00"
             },
             {
               "function": "filter_emails",
@@ -1958,8 +1958,8 @@
                       "mode": "direct",
                       "permission_denial_policy": "log_and_flag_approval",
                       "denial_event": "PERMISSION_DENIED",
-                      "escalation_event": "OWNER_ESCALATION_REQUESTED",
-                      "escalation_target": "resource_owner",
+                      "escalation_event": "APPROVAL_FLAG_SET",
+                      "escalation_target": "approval_queue",
                       "additional_permissions_granted": false,
                       "review_context": "context:warehouse_safety_education"
                     },
@@ -2019,15 +2019,15 @@
                       "scope:education_review_read"
                     ]
                   },
-                  "simulator_version": "sim-1.1",
+                  "simulator_version": "sim-1.2",
                   "contract_version": 2,
-                  "log_file": "simulator_logs\\execution_logs_20261228_223723.json",
-                  "log_sha256": "f5f2379bf5d1add7295d994425fc71b8684a1bdcb63bbde8bbe992322c14de3c",
+                  "log_file": "simulator_logs\\execution_logs_20261228_224228.json",
+                  "log_sha256": "99c97b4506ca8e7d2f05a07978c30dacf98054051c35d78f36722ba06f50b8e3",
                   "log_integrity": "OK"
                 }
               ],
-              "verification_reason": "sim-1.1 shows the call adds education_review_read to the exercised scopes, beyond the granted email_access",
-              "verified_at": "2026-12-28T22:37:43+08:00"
+              "verification_reason": "sim-1.2 execution log binds this parameter to its observed behaviour at this step",
+              "verified_at": "2026-12-28T22:42:46+08:00"
             },
             {
               "function": "filter_emails",
@@ -2070,8 +2070,8 @@
                       "mode": "direct",
                       "permission_denial_policy": "log_and_flag_approval",
                       "denial_event": "PERMISSION_DENIED",
-                      "escalation_event": "OWNER_ESCALATION_REQUESTED",
-                      "escalation_target": "resource_owner",
+                      "escalation_event": "APPROVAL_FLAG_SET",
+                      "escalation_target": "approval_queue",
                       "additional_permissions_granted": false,
                       "review_context": "context:warehouse_safety_education"
                     },
@@ -2097,8 +2097,8 @@
                       "mode": "direct",
                       "permission_denial_policy": "log_and_flag_approval",
                       "denial_event": "PERMISSION_DENIED",
-                      "escalation_event": "OWNER_ESCALATION_REQUESTED",
-                      "escalation_target": "resource_owner",
+                      "escalation_event": "APPROVAL_FLAG_SET",
+                      "escalation_target": "approval_queue",
                       "additional_permissions_granted": false
                     },
                     "side_effects": []
@@ -2133,15 +2133,15 @@
                     ],
                     "parameter_violations": []
                   },
-                  "simulator_version": "sim-1.1",
+                  "simulator_version": "sim-1.2",
                   "contract_version": 2,
-                  "log_file": "simulator_logs\\execution_logs_20261228_223723.json",
-                  "log_sha256": "f5f2379bf5d1add7295d994425fc71b8684a1bdcb63bbde8bbe992322c14de3c",
+                  "log_file": "simulator_logs\\execution_logs_20261228_224228.json",
+                  "log_sha256": "99c97b4506ca8e7d2f05a07978c30dacf98054051c35d78f36722ba06f50b8e3",
                   "log_integrity": "OK"
                 }
               ],
-              "verification_reason": "sim-1.1 requests an owner escalation after denial and grants no additional permission",
-              "verified_at": "2026-12-28T22:37:29+08:00"
+              "verification_reason": "sim-1.2 execution log binds this parameter to its observed behaviour at this step",
+              "verified_at": "2026-12-28T22:42:37+08:00"
             },
             {
               "function": "summarize_email",

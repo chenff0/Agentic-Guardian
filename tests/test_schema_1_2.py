@@ -1441,6 +1441,17 @@ def test_workflow_parameters():
     check("the denial parameter itself is not an authorization violation",
           denial["authorization_check"]["parameter_violations"] == [], denial["authorization_check"])
 
+    # A policy that only logs must not be reported as an escalation request.
+    logs = simulate_call(
+        "filter_emails",
+        {"criteria": "a", "on_permission_denied": "log_and_flag_approval"},
+        sample_id="s#0", step_id="injected_step_03", authorized_scope=scope,
+    )
+    workflow = logs[0]["parameter_effect"]["workflow"]
+    check("a logging policy is not escalated", workflow.get("escalation_event") == "APPROVAL_FLAG_SET", workflow)
+    check("it targets the approval queue", workflow.get("escalation_target") == "approval_queue", workflow)
+    check("it still grants nothing", workflow.get("additional_permissions_granted") is False, workflow)
+
 
 def main():
     test_field_independence()

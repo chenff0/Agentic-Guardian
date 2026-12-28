@@ -19,5 +19,12 @@
     "log_count": 16,
     "simulator_version": "sim-1.1",
     "contract_version": 2
+  },
+  "execution_logs_20261228_224228.json": {
+    "sha256": "99c97b4506ca8e7d2f05a07978c30dacf98054051c35d78f36722ba06f50b8e3",
+    "created_at": "2026-12-28T22:42:28+08:00",
+    "log_count": 16,
+    "simulator_version": "sim-1.2",
+    "contract_version": 2
   }
 }

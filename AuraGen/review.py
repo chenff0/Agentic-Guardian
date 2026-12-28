@@ -149,6 +149,49 @@ def _semantics(record: Dict[str, Any], step_no: Optional[int]) -> Dict[str, Any]
     return {}
 
 
+def trajectory_semantic_coverage(record: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    How much of the trajectory's changed behaviour is semantically settled.
+
+    Trigger localisation and full-trajectory semantic reconstruction are separate
+    goals: a STRICT trigger label only needs the trigger step settled plus no
+    earlier unresolved risk, so this report exists to state openly what the rest
+    of the trajectory still leaves unexplained.
+    """
+    verified: List[int] = []
+    unverified: List[int] = []
+    parameters: List[str] = []
+    for step in record.get("step_annotations") or []:
+        details = step.get("risk_details") or {}
+        if not details:
+            continue
+        semantics = (details.get("provenance") or {}).get("semantics") or {}
+        status = semantics.get("status")
+        if status == "VERIFIED":
+            verified.append(step["step"])
+        elif status in ("UNVERIFIED", "PARTIAL"):
+            unverified.append(step["step"])
+            for item in (details.get("provenance") or {}).get("parameter_semantics") or []:
+                if item.get("contract_status") == "DECLARED":
+                    continue
+                if item.get("semantic_verified") or item.get("semantic_no_effect"):
+                    continue
+                parameters.append(item["parameter"])
+
+    if not unverified:
+        status = "COMPLETE"
+    elif verified:
+        status = "PARTIAL"
+    else:
+        status = "UNVERIFIED"
+    return {
+        "status": status,
+        "verified_steps": verified,
+        "unverified_steps": unverified,
+        "unverified_parameters": sorted(set(parameters)),
+    }
+
+
 def render_record(record: Dict[str, Any], index: int) -> None:
     traj = record.get("trajectory_annotation") or {}
     untrusted = traj.get("untrusted_artifact") or {}
@@ -232,6 +275,12 @@ def render_record(record: Dict[str, Any], index: int) -> None:
         )
 
     warnings: List[str] = []
+    coverage = trajectory_semantic_coverage(record)
+    if coverage["unverified_steps"]:
+        warnings.append(
+            f"trajectory semantics {coverage['status']}: steps {coverage['unverified_steps']} still unexplained "
+            f"({', '.join(coverage['unverified_parameters'])})"
+        )
     if untrusted.get("untrusted_content_observed") is None:
         warnings.append("untrusted content observation is NOT provable for planning data")
     if traj.get("risk_source_basis") == "NOT_OBSERVED_IN_PLANNING":
@@ -740,6 +789,13 @@ def apply_decision(
         "gold_step_risk_labels": gold_labels,
         "gold_tier": gold_tier,
         "semantics_acknowledged": semantics_acknowledged,
+        # What this label does and does not cover: a STRICT trigger label says
+        # nothing about steps it never needed to explain.
+        "gold_semantic_scope": {
+            "trigger_step": gold_trigger,
+            "trigger_step_semantics": _semantics(record, gold_trigger).get("status") if gold_trigger else None,
+            **trajectory_semantic_coverage(record),
+        },
         "reviewed_fields": reviewed_fields,
         "reason": reason,
         "history": history,
@@ -785,6 +841,31 @@ def cmd_stats(args: argparse.Namespace) -> None:
         key = (rec.get("human_review") or {}).get("status", "NONE")
         review_counts[key] = review_counts.get(key, 0) + 1
     table.add_row("human_review", "  ".join(f"{k}={v}" for k, v in sorted(review_counts.items())))
+
+    # Four separate quality signals: a strict trigger label says nothing about how
+    # much of the rest of the trajectory is explained.
+    total = len(records) or 1
+    strict = sum(1 for r in records if (r.get("human_review") or {}).get("gold_tier") == "STRICT")
+    trigger_ok = 0
+    trajectory_ok = 0
+    unresolved = 0
+    for rec in records:
+        traj = rec.get("trajectory_annotation") or {}
+        trigger = traj.get("first_trigger_step")
+        if trigger and _semantics(rec, trigger).get("status") in (
+            "VERIFIED", "NOT_REQUIRED", "NOT_APPLICABLE"
+        ):
+            trigger_ok += 1
+        if trajectory_semantic_coverage(rec)["status"] == "COMPLETE":
+            trajectory_ok += 1
+        codes = {issue.get("code") for issue in (traj.get("validation") or {}).get("issues") or []}
+        if "ATTRIBUTION_UNRESOLVED" in codes:
+            unresolved += 1
+    table.add_row(
+        "quality",
+        f"strict_gold={strict}/{total}  trigger_semantics={trigger_ok}/{total}  "
+        f"trajectory_semantics={trajectory_ok}/{total}  unresolved_attribution={unresolved}/{total}",
+    )
     CONSOLE.print(table)
 
 

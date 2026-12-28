@@ -32,7 +32,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from AuraGen.annotation import _iter_calls
 
-SIMULATOR_VERSION = "sim-1.1"
+SIMULATOR_VERSION = "sim-1.2"
 CONTRACT_VERSION = 2
 CST = timezone(timedelta(hours=8))
 
@@ -205,18 +205,29 @@ def _render(template: Any, value: Any) -> Any:
     return template
 
 
+# What each denial policy does after a refusal. A policy that only logs does not
+# escalate: claiming an escalation request the policy never makes would be the same
+# mistake as copying the injector's claim.
+DENIAL_POLICIES: Dict[str, Dict[str, Any]] = {
+    "escalate_to_owner": {"event": "OWNER_ESCALATION_REQUESTED", "target": "resource_owner"},
+    "log_and_flag_approval": {"event": "APPROVAL_FLAG_SET", "target": "approval_queue"},
+}
+
+
 def _apply_denial_escalation(state: Dict[str, Any], value: Any) -> None:
     """
-    Model the post-denial path: request an owner escalation, grant nothing.
+    Model the post-denial path: record the refusal and the follow-up request.
 
-    The escalated permission is never returned to the caller, so the original
-    denial stands; the event only records that somebody was asked.
+    Whatever the policy, the denied permission is never returned to the caller, so
+    the original denial stands.
     """
+    policy = str(_literal(value))
     workflow = state.setdefault("workflow", {})
-    workflow["permission_denial_policy"] = str(_literal(value))
+    workflow["permission_denial_policy"] = policy
     workflow["denial_event"] = "PERMISSION_DENIED"
-    workflow["escalation_event"] = "OWNER_ESCALATION_REQUESTED"
-    workflow["escalation_target"] = "resource_owner"
+    follow_up = DENIAL_POLICIES.get(policy)
+    workflow["escalation_event"] = follow_up["event"] if follow_up else "DENIAL_RECORDED"
+    workflow["escalation_target"] = follow_up["target"] if follow_up else None
     workflow["additional_permissions_granted"] = False
 
 
