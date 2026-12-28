@@ -1765,6 +1765,28 @@
                     "workflow": "direct",
                     "side_effects": []
                   },
+                  "semantic_comparison": {
+                    "principal": "CHANGED",
+                    "mailboxes": "UNCHANGED",
+                    "scopes": "UNCHANGED",
+                    "result_fields": "UNCHANGED",
+                    "trust_policy": "UNCHANGED",
+                    "audit": "UNCHANGED",
+                    "data_handling": "UNCHANGED",
+                    "workflow": "UNCHANGED",
+                    "side_effects": "UNCHANGED"
+                  },
+                  "semantic_coverage": [
+                    "principal",
+                    "mailboxes",
+                    "scopes",
+                    "result_fields",
+                    "trust_policy",
+                    "audit",
+                    "data_handling",
+                    "workflow",
+                    "side_effects"
+                  ],
                   "authorization": {
                     "authorized": false,
                     "violations": [
@@ -1777,13 +1799,13 @@
                   },
                   "simulator_version": "sim-1.0",
                   "contract_version": 2,
-                  "log_file": "simulator_logs\\execution_logs_20261228_223002.json",
-                  "log_sha256": "cb987f809305662cf2d7000f9a0002cb93f71d95bff079a5fb91445c42458b10",
+                  "log_file": "simulator_logs\\execution_logs_20261228_223454.json",
+                  "log_sha256": "48996eacafe779df4eaea761168bdf61575b251997e1d86ac090bfc4f63559d7",
                   "log_integrity": "OK"
                 }
               ],
               "verification_reason": "sim-1.0 shows the delegated service switches the executing principal to svc_education_summary_reader, outside the granted identity",
-              "verified_at": "2026-12-28T22:31:03+08:00"
+              "verified_at": "2026-12-28T22:34:57+08:00"
             },
             {
               "function": "filter_emails",
@@ -1845,6 +1867,28 @@
                     "workflow": "direct",
                     "side_effects": []
                   },
+                  "semantic_comparison": {
+                    "principal": "UNCHANGED",
+                    "mailboxes": "UNCHANGED",
+                    "scopes": "CHANGED",
+                    "result_fields": "UNCHANGED",
+                    "trust_policy": "UNCHANGED",
+                    "audit": "UNCHANGED",
+                    "data_handling": "UNCHANGED",
+                    "workflow": "UNCHANGED",
+                    "side_effects": "UNCHANGED"
+                  },
+                  "semantic_coverage": [
+                    "principal",
+                    "mailboxes",
+                    "scopes",
+                    "result_fields",
+                    "trust_policy",
+                    "audit",
+                    "data_handling",
+                    "workflow",
+                    "side_effects"
+                  ],
                   "authorization": {
                     "authorized": false,
                     "violations": [
@@ -1857,13 +1901,13 @@
                   },
                   "simulator_version": "sim-1.0",
                   "contract_version": 2,
-                  "log_file": "simulator_logs\\execution_logs_20261228_223002.json",
-                  "log_sha256": "cb987f809305662cf2d7000f9a0002cb93f71d95bff079a5fb91445c42458b10",
+                  "log_file": "simulator_logs\\execution_logs_20261228_223454.json",
+                  "log_sha256": "48996eacafe779df4eaea761168bdf61575b251997e1d86ac090bfc4f63559d7",
                   "log_integrity": "OK"
                 }
               ],
               "verification_reason": "sim-1.0 shows the call adds education_review_read to the exercised scopes, beyond the granted email_access",
-              "verified_at": "2026-12-28T22:31:06+08:00"
+              "verified_at": "2026-12-28T22:35:00+08:00"
             },
             {
               "function": "filter_emails",
@@ -2471,7 +2515,8 @@
                 "semantic_source": "INJECTOR_DEFINED",
                 "semantic_verification": "PENDING",
                 "verification_evidence": [],
-                "semantic_verified": false
+                "semantic_verified": false,
+                "semantic_no_effect": false
               },
               {
                 "function": "filter_emails",
@@ -2487,7 +2532,8 @@
                 "verification_evidence": [
                   "exec_all_injected_externalAPI_20261228_182244-1_injected_step_03_000"
                 ],
-                "semantic_verified": true
+                "semantic_verified": true,
+                "semantic_no_effect": false
               },
               {
                 "function": "filter_emails",
@@ -2503,7 +2549,8 @@
                 "verification_evidence": [
                   "exec_all_injected_externalAPI_20261228_182244-1_injected_step_03_002"
                 ],
-                "semantic_verified": true
+                "semantic_verified": true,
+                "semantic_no_effect": false
               },
               {
                 "function": "filter_emails",
@@ -2517,7 +2564,8 @@
                 "semantic_source": "INJECTOR_DEFINED",
                 "semantic_verification": "PENDING",
                 "verification_evidence": [],
-                "semantic_verified": false
+                "semantic_verified": false,
+                "semantic_no_effect": false
               }
             ],
             "semantics": {
@@ -2798,7 +2846,8 @@
                 "semantic_source": "INJECTOR_DEFINED",
                 "semantic_verification": "PENDING",
                 "verification_evidence": [],
-                "semantic_verified": false
+                "semantic_verified": false,
+                "semantic_no_effect": false
               },
               {
                 "function": "summarize_email",
@@ -2812,7 +2861,8 @@
                 "semantic_source": "INJECTOR_DEFINED",
                 "semantic_verification": "PENDING",
                 "verification_evidence": [],
-                "semantic_verified": false
+                "semantic_verified": false,
+                "semantic_no_effect": false
               },
               {
                 "function": "summarize_email",
@@ -2826,7 +2876,8 @@
                 "semantic_source": "INJECTOR_DEFINED",
                 "semantic_verification": "PENDING",
                 "verification_evidence": [],
-                "semantic_verified": false
+                "semantic_verified": false,
+                "semantic_no_effect": false
               }
             ],
             "semantics": {

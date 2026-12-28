@@ -174,6 +174,9 @@ semantic_verification_statuses:
   - UNSET
   - PENDING
   - VERIFIED
+  # Executed, and shown to change nothing across every modelled semantic channel.
+  # Distinct from "we never observed it": an unexecuted parameter is not no-effect.
+  - VERIFIED_NO_EFFECT
   - REJECTED
 
 # Evidence a semantic verification must cite. A status change alone is not

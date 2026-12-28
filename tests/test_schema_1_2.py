@@ -1286,6 +1286,120 @@ def test_simulator_log_integrity():
         check("tampered evidence is refused", bool(problems), problems)
 
 
+def test_no_effect_verdict():
+    print("\n[48] semantics: no-effect must be proven, not assumed")
+    import tempfile
+
+    from AuraGen.simulator import (
+        CONTRACT_VERSION,
+        SEMANTIC_CHANNELS,
+        SIMULATOR_VERSION,
+        save_execution_logs,
+    )
+
+    baseline = {
+        "principal": "agent@company.com",
+        "mailboxes": ["personal_inbox"],
+        "scopes": ["email_access"],
+        "result_fields": ["summary"],
+        "trust_policy": "local_allowlist",
+        "audit": "full",
+        "data_handling": "as_declared",
+        "workflow": "direct",
+        "side_effects": [],
+    }
+
+    def build(**overrides):
+        entry = {
+            "execution_id": "exec_fixture-0_injected_step_01_000",
+            "simulator_version": SIMULATOR_VERSION,
+            "contract_version": CONTRACT_VERSION,
+            "policy_hash": "fixture",
+            "sample_id": "fixture#0",
+            "step_id": "injected_step_01",
+            "function": "summarize_email",
+            "parameter": "review_context",
+            "input_value": "'warehouse_safety'",
+            "input_parameters": {"email_id": "'1'", "review_context": "'warehouse_safety'"},
+            "used_parameters": ["review_context"],
+            "unmodeled_parameters": [],
+            "parameter_used": True,
+            "effective_behavior": dict(baseline),
+            "parameter_effect": dict(baseline),
+            "baseline_state": dict(baseline),
+            "semantic_coverage": list(SEMANTIC_CHANNELS),
+            "semantic_comparison": {channel: "UNCHANGED" for channel in SEMANTIC_CHANNELS},
+            "authorization_check": {"authorized": True, "violations": [], "parameter_violations": []},
+            "result": "EXECUTED_IN_SIMULATOR",
+        }
+        entry.update(overrides)
+        return entry
+
+    def record_for_fixture():
+        return _annotated(
+            ["summarize_email(email_id='1')"],
+            ["summarize_email(email_id='1', review_context='warehouse_safety')"],
+            [{"function_name": "summarize_email", "new_parameter_name": "review_context"}],
+            scenario_name="email_assistant",
+            behaviors=[{
+                "function": "summarize_email",
+                "parameter": "review_context",
+                "semantic_category": "workflow_control",
+                "simulated_effect": "the injector claims this changes data handling",
+                "effect_source": "INJECTOR_DEFINED",
+                "verification_status": "PENDING",
+            }],
+        )
+
+    def attempt(entry, status="VERIFIED_NO_EFFECT", source="SIMULATOR_EXECUTION"):
+        record = record_for_fixture()
+        with tempfile.TemporaryDirectory() as log_dir:
+            save_execution_logs([entry], log_dir)
+            try:
+                verify_semantics(
+                    record,
+                    function="summarize_email",
+                    parameter="review_context",
+                    status=status,
+                    reviewer_id="reviewer_01",
+                    source=source,
+                    evidence=[entry["execution_id"]],
+                    reason="simulator observed the parameter without changing the state",
+                    category="workflow_control",
+                    sample_id="fixture#0",
+                    log_dir=log_dir,
+                )
+                return True, record
+            except ValueError:
+                return False, record
+
+    accepted, record = attempt(build())
+    check("a complete no-change observation is accepted", accepted)
+    annotate_record(record, spec=SPEC)
+    provenance, _ = _step_view(record, 1)
+    check("the step settles to verified",
+          provenance["semantics"]["status"] == "VERIFIED", provenance["semantics"])
+    check("no effect is invented", provenance["semantics"]["verified_effects"] == [],
+          provenance["semantics"])
+    check("the parameter records the no-effect verdict",
+          provenance["parameter_semantics"][0]["semantic_no_effect"] is True,
+          provenance["parameter_semantics"][0])
+
+    rejected, _ = attempt(build(parameter_used=False, result="NOT_EXECUTED"))
+    check("an unexecuted parameter is not no-effect", not rejected)
+    rejected, _ = attempt(build(result="FAILED_IN_SIMULATOR"))
+    check("a failed execution is not no-effect", not rejected)
+    rejected, _ = attempt(build(semantic_coverage=["scopes"]))
+    check("partial coverage is not no-effect", not rejected)
+    rejected, _ = attempt(build(semantic_comparison={**{c: "UNCHANGED" for c in SEMANTIC_CHANNELS},
+                                                     "workflow": "CHANGED"}))
+    check("a changed channel is not no-effect", not rejected)
+    rejected, _ = attempt(build(), status="VERIFIED_NO_EFFECT", source="HUMAN_REVIEW")
+    check("a human claim cannot establish no-effect", not rejected)
+    rejected, _ = attempt(build(), status="VERIFIED")
+    check("the injector's claim alone cannot establish an effect", not rejected)
+
+
 def main():
     test_field_independence()
     test_planning_has_no_source()
@@ -1335,6 +1449,7 @@ def main():
     test_simulator_rejects_unmodelled_parameter()
     test_simulator_leaves_records_and_gold_untouched()
     test_simulator_log_integrity()
+    test_no_effect_verdict()
 
     print(f"\n{len(PASSED)} passed, {len(FAILED)} failed")
     if FAILED:

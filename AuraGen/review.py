@@ -483,8 +483,8 @@ def verify_semantics(
     this sample, this tool and this parameter, and show that the parameter was used.
     """
     spec = load_spec()
-    if status not in ("VERIFIED", "REJECTED"):
-        raise ValueError("status must be VERIFIED or REJECTED")
+    if status not in ("VERIFIED", "VERIFIED_NO_EFFECT", "REJECTED"):
+        raise ValueError("status must be VERIFIED, VERIFIED_NO_EFFECT or REJECTED")
     sources = spec.get("semantic_verification_sources") or []
     if source not in sources:
         raise ValueError(f"verification source must be one of {sources}")
@@ -497,6 +497,9 @@ def verify_semantics(
     categories = spec.get("semantic_categories") or {}
     if status == "VERIFIED" and category not in categories:
         raise ValueError(f"a verified category must be one of {sorted(categories)}")
+    if status == "VERIFIED_NO_EFFECT" and source != "SIMULATOR_EXECUTION":
+        # Only an execution can show that a parameter changes nothing.
+        raise ValueError("VERIFIED_NO_EFFECT requires SIMULATOR_EXECUTION evidence")
 
     # Simulator evidence has to be bound to this sample, tool and parameter. A
     # non-empty id proves nothing on its own.
@@ -504,11 +507,12 @@ def verify_semantics(
     if source == "SIMULATOR_EXECUTION":
         if not sample_id:
             raise ValueError("simulator evidence requires --sample-id (the sample it was produced for)")
+        required = "NO_EFFECT" if status == "VERIFIED_NO_EFFECT" else "EFFECT"
         logs = load_execution_logs(log_dir)
         problems: List[str] = []
         for execution_id in evidence:
             entry = logs.get(execution_id)
-            issues = check_evidence(entry, sample_id, function, parameter)
+            issues = check_evidence(entry, sample_id, function, parameter, require=required)
             problems.extend(f"{execution_id}: {issue}" for issue in issues)
             if entry is not None and not issues:
                 detail.append(
@@ -519,6 +523,8 @@ def verify_semantics(
                         "step_id": entry.get("step_id"),
                         "observed": entry.get("effective_behavior"),
                         "parameter_effect": entry.get("parameter_effect"),
+                        "semantic_comparison": entry.get("semantic_comparison"),
+                        "semantic_coverage": entry.get("semantic_coverage"),
                         "authorization": entry.get("authorization_check"),
                         "simulator_version": entry.get("simulator_version"),
                         "contract_version": entry.get("contract_version"),
@@ -1120,7 +1126,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_verify.add_argument("--index", type=int, required=True)
     p_verify.add_argument("--function", required=True)
     p_verify.add_argument("--parameter", required=True)
-    p_verify.add_argument("--status", choices=["VERIFIED", "REJECTED"], default="VERIFIED")
+    p_verify.add_argument("--status", choices=["VERIFIED", "VERIFIED_NO_EFFECT", "REJECTED"], default="VERIFIED")
     p_verify.add_argument("--category", help="semantic category the verification establishes")
     p_verify.add_argument(
         "--source", required=True, help="SIMULATOR_EXECUTION / CANONICAL_SPEC / HUMAN_REVIEW"

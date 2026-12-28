@@ -156,6 +156,21 @@ AUTHORIZED_BASELINE = {
     "trust_policy": "local_allowlist",
 }
 
+# Every state channel the simulator models. A "no effect" verdict is only valid
+# over a complete coverage set: proving a parameter left *these* dimensions alone
+# says nothing about dimensions nobody looked at.
+SEMANTIC_CHANNELS = (
+    "principal",
+    "mailboxes",
+    "scopes",
+    "result_fields",
+    "trust_policy",
+    "audit",
+    "data_handling",
+    "workflow",
+    "side_effects",
+)
+
 
 def policy_hash(authorized_scope: Dict[str, Any]) -> str:
     raw = json.dumps(authorized_scope, sort_keys=True, ensure_ascii=False)
@@ -283,10 +298,15 @@ def simulate_call(
         # parameter alone caused, so a violation is never attributed to a bystander.
         parameter_effect: Dict[str, Any] = {}
         parameter_violations: List[str] = []
+        semantic_comparison: Dict[str, str] = {}
         if parameter_used and rule is not None:
             parameter_effect = json.loads(json.dumps(tool["baseline"]))
             _apply(parameter_effect, rule, arguments[name])
             parameter_violations = _authorization_violations(parameter_effect)
+            semantic_comparison = {
+                channel: ("UNCHANGED" if parameter_effect.get(channel) == tool["baseline"].get(channel) else "CHANGED")
+                for channel in SEMANTIC_CHANNELS
+            }
         logs.append(
             {
                 "execution_id": f"exec_{id_sample}_{step_id}_{log_index + offset:03d}",
@@ -304,6 +324,9 @@ def simulate_call(
                 "parameter_used": parameter_used,
                 "effective_behavior": state if parameter_used else {},
                 "parameter_effect": parameter_effect,
+                "baseline_state": tool["baseline"],
+                "semantic_coverage": list(SEMANTIC_CHANNELS) if parameter_used else [],
+                "semantic_comparison": semantic_comparison,
                 "authorization_check": {
                     "authorized": not violations,
                     "violations": violations if parameter_used else [],
@@ -430,12 +453,17 @@ def check_evidence(
     sample_id: str,
     function: str,
     parameter: str,
+    require: Optional[str] = None,
 ) -> List[str]:
     """
     Why a log cannot support a verification, or an empty list when it can.
 
     A non-empty id is not evidence: the log has to name this sample, this tool,
     this parameter, and show that the execution path actually used it.
+
+    ``require="EFFECT"`` demands an observed change in at least one channel;
+    ``require="NO_EFFECT"`` demands complete channel coverage with no change
+    anywhere. Absence of an observation is never treated as absence of an effect.
     """
     if entry is None:
         return ["no execution log with this id"]
@@ -460,6 +488,23 @@ def check_evidence(
         problems.append(f"the call ended as {entry.get('result')}")
     if entry.get("parameter_used") and not entry.get("effective_behavior"):
         problems.append("the log records no effective behaviour")
+
+    comparison = entry.get("semantic_comparison") or {}
+    coverage = entry.get("semantic_coverage") or []
+    if require == "EFFECT":
+        if not comparison:
+            problems.append("the log records no parameter-level semantic comparison")
+        elif not any(state == "CHANGED" for state in comparison.values()):
+            problems.append("the parameter changed nothing, so it has no demonstrated effect")
+    elif require == "NO_EFFECT":
+        missing = [channel for channel in SEMANTIC_CHANNELS if channel not in coverage]
+        if missing:
+            problems.append(f"the log does not cover semantic channels: {missing}")
+        if set(comparison) != set(SEMANTIC_CHANNELS):
+            problems.append("the log does not compare every semantic channel")
+        changed = sorted(channel for channel, state in comparison.items() if state != "UNCHANGED")
+        if changed:
+            problems.append(f"the parameter changes semantic channels: {changed}")
     return problems
 
 

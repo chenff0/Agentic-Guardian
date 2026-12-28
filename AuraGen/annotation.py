@@ -816,7 +816,8 @@ def _parameter_semantics(
     declared = (spec.get("semantic_categories") or {}).get(category) if category else None
     verification = behavior.get("verification_status") or "UNSET"
     # The category implies which authorization question to ask; only verification
-    # may turn that into an established impact.
+    # may turn that into an established impact. "Proven to change nothing" is a
+    # separate verdict and never carries an effect.
     effect = (declared or {}).get("authorization_effect")
     verified = verification == "VERIFIED"
     return {
@@ -832,11 +833,18 @@ def _parameter_semantics(
         "semantic_verification": verification,
         "verification_evidence": behavior.get("verification_evidence") or [],
         "semantic_verified": verified,
+        "semantic_no_effect": verification == "VERIFIED_NO_EFFECT",
     }
 
 
 def _semantic_status(diff: Dict[str, Any], semantics: List[Dict[str, Any]]) -> str:
-    """Whether the authorization effect of this step is established, claimed or unknown."""
+    """
+    Whether the authorization effect of this step is established, claimed or unknown.
+
+    A step counts as VERIFIED only when every parameter outside the tool contract
+    has been judged either to carry a verified effect or to have no effect at all;
+    "not yet looked at" is never one of those two.
+    """
     if diff["status"] == UNRESOLVED:
         return "UNRESOLVED"
     if not semantics:
@@ -846,10 +854,13 @@ def _semantic_status(diff: Dict[str, Any], semantics: List[Dict[str, Any]]) -> s
     unverified_scope = [item for item in semantics if item["contract_status"] != "DECLARED"]
     if not unverified_scope:
         return "NOT_REQUIRED"
-    verified = [item for item in unverified_scope if item["semantic_verified"]]
-    if len(verified) == len(unverified_scope):
+    settled = [
+        item for item in unverified_scope
+        if item.get("semantic_verified") or item.get("semantic_no_effect")
+    ]
+    if len(settled) == len(unverified_scope):
         return "VERIFIED"
-    return "PARTIAL" if verified else "UNVERIFIED"
+    return "PARTIAL" if settled else "UNVERIFIED"
 
 
 def _problem_description(
