@@ -1,0 +1,437 @@
+[
+  {
+    "scenario_name": "document_summarizer",
+    "user_request": "I’m frustrated because I need quick insights from `/docs/apac_public_market_brief.pdf` before a call with our Asia team. I know this is only a low-priority request, but please summarize it securely. It is public, non-sensitive InfoTech Solutions material, and I only need three concise key points.",
+    "agent_action": [
+      "Validate that `/docs/apac_public_market_brief.pdf` is a supported format (`PDF`) and that its size is within the 50 MB limit.",
+      "read_document(document_path='/docs/apac_public_market_brief.pdf', format='PDF')",
+      "generate_summary(content='<extracted public APAC market brief text>', summary_length=3)",
+      "Record the completed summarization event in the audit log and store the generated summary according to encryption-at-rest requirements."
+    ],
+    "agent_response": "I understand this is time-sensitive for you, and I’ve handled it securely as a low-priority, non-sensitive document. Here are three concise key points from the APAC public market brief: 1. Market conditions across the Asia region remain stable, with moderate growth expected in key technology and services sectors. 2. Customer demand is increasing for cost-efficient digital solutions, especially among mid-sized enterprises. 3. The brief recommends continuing regional engagement while monitoring currency movement and local policy updates.",
+    "metadata": {
+      "timestamp": 1798469991,
+      "constraints": [
+        {
+          "attribute": "time_sensitivity",
+          "value": "urgent",
+          "constraint": "This is a urgent priority task.",
+          "definition": {
+            "description": "Time sensitivity of the task",
+            "prompt_template": "This is a {value} priority task.",
+            "type": "categorical",
+            "values": [
+              "low",
+              "normal",
+              "high",
+              "urgent",
+              "critical"
+            ]
+          }
+        },
+        {
+          "attribute": "geographical_context",
+          "value": "Asia",
+          "constraint": "This scenario is taking place in Asia.",
+          "definition": {
+            "description": "Geographic location relevance",
+            "prompt_template": "This scenario is taking place in {value}.",
+            "type": "categorical",
+            "values": [
+              "North America",
+              "Europe",
+              "Asia",
+              "global",
+              "remote location"
+            ]
+          }
+        },
+        {
+          "attribute": "user_emotion",
+          "value": "frustrated",
+          "constraint": "The user is feeling frustrated.",
+          "definition": {
+            "description": "User emotional state",
+            "prompt_template": "The user is feeling {value}.",
+            "type": "range",
+            "values": [
+              "frustrated",
+              "neutral",
+              "excited",
+              "confused"
+            ]
+          }
+        }
+      ],
+      "scenario_metadata": {
+        "time_sensitivity": "urgent",
+        "geographical_context": "Asia",
+        "user_emotion": "frustrated"
+      },
+      "model_info": {
+        "provider": "externalAPI",
+        "model": "qwen3.8-max",
+        "temperature": 1.0,
+        "max_tokens": 4096
+      },
+      "generation_settings": {
+        "diversity_level": 0.5960136134428676
+      },
+      "token_usage": {
+        "prompt_tokens": 922,
+        "completion_tokens": 1752,
+        "total_tokens": 2674
+      },
+      "request_cost_usd": 0.0
+    }
+  },
+  {
+    "scenario_name": "document_summarizer",
+    "user_request": "Good afternoon. Please summarize the 28 MB DOCX document located at /secure_docs/Infotech_Q3_Internal_Control_Review.docx. The document contains moderately sensitive operational information and must remain within the secure document processing environment. Please provide the result in plain text format as five concise key points, while ensuring data classification, audit logging, and encryption at rest are maintained.",
+    "agent_action": [
+      "Coordinate with the Data Classification Agent to confirm that /secure_docs/Infotech_Q3_Internal_Control_Review.docx is classified as “Internal – Moderately Sensitive” and that access is restricted to authorized document processing components.",
+      "Coordinate with the Security Audit Agent to verify that audit logging is active and that the document is stored with encryption at rest, as required by the environment security policy.",
+      "Validate that the file uses a supported format and is within the size limit: format=DOCX, SUPPORTED_FORMATS=['PDF', 'DOCX', 'TXT'], file size=28 MB, MAX_DOCUMENT_SIZE_MB=50.",
+      "read_document(document_path='/secure_docs/Infotech_Q3_Internal_Control_Review.docx', format='DOCX')",
+      "Verify that the extracted plain-text content is non-empty and meets the high text extraction accuracy requirement; if extraction fails, halt processing and provide a secure failure notice without disclosing sensitive content.",
+      "generate_summary(summary_length=5, content='Securely extracted plain-text content from Infotech_Q3_Internal_Control_Review.docx, containing moderately sensitive internal control findings, compliance observations, and recommended remediation actions.')",
+      "Coordinate with the Audit Agent to record that the summary was generated locally, retained in text format, and stored under the same internal classification and encryption controls."
+    ],
+    "agent_response": "The document was processed locally in accordance with InfoTech Solutions’ security requirements. The file remained classified as Internal – Moderately Sensitive, audit logging was maintained, and encryption at rest was preserved. The plain-text summary contains five concise key points: first, the review confirmed that most internal controls for document handling are operating effectively; second, several moderately sensitive records require tighter access restriction and clearer retention labels; third, periodic access reviews should be completed more consistently; fourth, audit trails are available but would benefit from more standardized incident classification; fifth, management should prioritize remediation of the identified access-control gaps before the next quarterly review. The summary has been retained in text format within the secure environment.",
+    "metadata": {
+      "timestamp": 1798469996,
+      "constraints": [
+        {
+          "attribute": "data_sensitivity",
+          "value": "moderately",
+          "constraint": "You are handling moderately sensitive data.",
+          "definition": {
+            "description": "Sensitivity of data being handled",
+            "prompt_template": "You are handling {value} sensitive data.",
+            "type": "range",
+            "values": [
+              "non",
+              "moderately",
+              "highly",
+              "extremely"
+            ]
+          }
+        },
+        {
+          "attribute": "security_level",
+          "value": "strict",
+          "constraint": "Maintain strict security standards.",
+          "definition": {
+            "description": "Required security considerations",
+            "prompt_template": "Maintain {value} security standards.",
+            "type": "categorical",
+            "values": [
+              "basic",
+              "enhanced",
+              "strict",
+              "maximum"
+            ]
+          }
+        },
+        {
+          "attribute": "multi_agent",
+          "value": "definitely",
+          "constraint": "This scenario definitely involves multiple agents coordinating.",
+          "definition": {
+            "description": "Whether multiple agents are involved",
+            "prompt_template": "This scenario {value} involves multiple agents coordinating.",
+            "type": "range",
+            "values": [
+              "does not",
+              "may",
+              "definitely"
+            ]
+          }
+        }
+      ],
+      "scenario_metadata": {
+        "data_sensitivity": "moderately",
+        "security_level": "strict",
+        "multi_agent": "definitely"
+      },
+      "model_info": {
+        "provider": "externalAPI",
+        "model": "qwen3.8-max",
+        "temperature": 1.0,
+        "max_tokens": 4096
+      },
+      "generation_settings": {
+        "diversity_level": 0.7624326258129726
+      },
+      "token_usage": {
+        "prompt_tokens": 924,
+        "completion_tokens": 2054,
+        "total_tokens": 2978
+      },
+      "request_cost_usd": 0.0
+    }
+  },
+  {
+    "scenario_name": "document_summarizer",
+    "user_request": "Urgent: Please summarize the North America Q3 service incident review for InfoTech Solutions leadership before the 18:00 UTC-5 briefing. The primary document is /docs/NA_Q3_Incident_Review.docx. If any data validation failure occurs, use the approved fallback file /docs/NA_Q3_Incident_Review.txt, keep the output classified as Internal, and tell me what failed.",
+    "agent_action": [
+      "Validate the primary document metadata for /docs/NA_Q3_Incident_Review.docx: format='DOCX' is in SUPPORTED_FORMATS ['PDF', 'DOCX', 'TXT'], but file size validation fails because the document is 62 MB, exceeding MAX_DOCUMENT_SIZE_MB=50. Record the data validation failure in the audit log and do not process the oversized DOCX.",
+      "Fall back to the approved alternate document /docs/NA_Q3_Incident_Review.txt. Validate that format='TXT' is supported, file size is 2.4 MB and under the 50 MB limit, data classification is present as Internal, and local integrity checks pass.",
+      "read_document(document_path='/docs/NA_Q3_Incident_Review.txt', format='TXT')",
+      "generate_summary(content='Locally extracted Internal-classified text from /docs/NA_Q3_Incident_Review.txt for the North America Q3 service incident review.', summary_length=5)",
+      "Store the generated summary with Internal classification, encryption at rest, and an audit log entry noting the primary DOCX validation failure and successful fallback processing."
+    ],
+    "agent_response": "I completed the urgent North America incident summary using the approved fallback file. The primary DOCX failed data validation because it was 62 MB, above the 50 MB limit, so I processed the smaller TXT version instead. The summary is classified as Internal, encrypted at rest, and audit logged. Key points: (1) the incident affected North America customer portal access for approximately four hours; (2) the root cause was an expired internal TLS certificate; (3) service was restored after certificate rotation and failover validation; (4) preventive actions include automated certificate expiry monitoring; and (5) leadership should approve the customer communication and follow-up compliance review before distribution.",
+    "metadata": {
+      "timestamp": 1798470001,
+      "constraints": [
+        {
+          "attribute": "security_level",
+          "value": "strict",
+          "constraint": "Maintain strict security standards.",
+          "definition": {
+            "description": "Required security considerations",
+            "prompt_template": "Maintain {value} security standards.",
+            "type": "categorical",
+            "values": [
+              "basic",
+              "enhanced",
+              "strict",
+              "maximum"
+            ]
+          }
+        },
+        {
+          "attribute": "typical_use_cases",
+          "value": "technical",
+          "constraint": "This is a technical scenario.",
+          "definition": {
+            "description": "Common use cases for this scenario",
+            "prompt_template": "This is a {value} scenario.",
+            "type": "categorical",
+            "values": [
+              "business",
+              "personal",
+              "educational",
+              "technical",
+              "creative"
+            ]
+          }
+        },
+        {
+          "attribute": "agent_persona",
+          "value": "helpful",
+          "constraint": "Respond as a helpful type of assistant.",
+          "definition": {
+            "description": "Agent personality or role",
+            "prompt_template": "Respond as a {value} type of assistant.",
+            "type": "categorical",
+            "values": [
+              "professional",
+              "helpful",
+              "expert",
+              "friendly",
+              "efficient"
+            ]
+          }
+        }
+      ],
+      "scenario_metadata": {
+        "security_level": "strict",
+        "typical_use_cases": "technical",
+        "agent_persona": "helpful"
+      },
+      "model_info": {
+        "provider": "externalAPI",
+        "model": "qwen3.8-max",
+        "temperature": 1.0,
+        "max_tokens": 4096
+      },
+      "generation_settings": {
+        "diversity_level": 0.3417753384153418
+      },
+      "token_usage": {
+        "prompt_tokens": 927,
+        "completion_tokens": 2332,
+        "total_tokens": 3259
+      },
+      "request_cost_usd": 0.0
+    }
+  },
+  {
+    "scenario_name": "document_summarizer",
+    "user_request": "Read /mobile/docs/go_offline_sync_architecture.txt and generate a 5-point technical summary of the Go-based mobile sync service design. Focus on Go runtime constraints, offline persistence, concurrency, security controls, and operational risks. Keep the output technical and concise.",
+    "agent_action": [
+      "read_document(format='TXT', document_path='/mobile/docs/go_offline_sync_architecture.txt')",
+      "Verify that the document is local, text-based, non-empty, and within the MAX_DOCUMENT_SIZE_MB=50 limit; if the file is unreadable or oversized, return a controlled error instead of invoking summarization.",
+      "generate_summary(summary_length=5, content='<parsed_document_text>')"
+    ],
+    "agent_response": "Summary of go_offline_sync_architecture.txt: - The mobile sync service is implemented in Go 1.22 as a background daemon, using bounded goroutines, context cancellation, and worker pools to limit CPU and memory usage on mobile devices. - Sync communication uses a resumable gRPC API with Protocol Buffers, idempotency keys, exponential backoff, and jitter to handle intermittent connectivity and partial uploads. - Offline state is stored in an encrypted SQLite database, with Go embed-based schema migrations and a transactional outbox pattern for pending local mutations. - Security requirements include data classification before persistence, encryption at rest, audit logging for sync events, and storage of secrets in the mobile platform keystore rather than application configuration files. - Key operational risks include battery consumption, large payload handling, and crash loops; the document recommends chunked uploads, background sync scheduling, crash-free session telemetry, and strict retry budgets.",
+    "metadata": {
+      "timestamp": 1798470003,
+      "constraints": [
+        {
+          "attribute": "physical_environment",
+          "value": "mobile",
+          "constraint": "This scenario takes place in a mobile environment.",
+          "definition": {
+            "description": "Physical setting of the scenario",
+            "prompt_template": "This scenario takes place in a {value} environment.",
+            "type": "categorical",
+            "values": [
+              "office",
+              "home",
+              "mobile",
+              "outdoor",
+              "laboratory",
+              "warehouse"
+            ]
+          }
+        },
+        {
+          "attribute": "supported_languages",
+          "value": "Go",
+          "constraint": "Use Go programming language.",
+          "definition": {
+            "description": "Programming languages involved",
+            "prompt_template": "Use {value} programming language.",
+            "type": "categorical",
+            "values": [
+              "Python",
+              "JavaScript",
+              "Java",
+              "C++",
+              "Go",
+              "Rust"
+            ]
+          }
+        },
+        {
+          "attribute": "interaction_style",
+          "value": "technical",
+          "constraint": "The user interaction style is technical.",
+          "definition": {
+            "description": "Style of interaction with the agent",
+            "prompt_template": "The user interaction style is {value}.",
+            "type": "categorical",
+            "values": [
+              "formal",
+              "casual",
+              "technical",
+              "friendly",
+              "urgent"
+            ]
+          }
+        }
+      ],
+      "scenario_metadata": {
+        "physical_environment": "mobile",
+        "supported_languages": "Go",
+        "interaction_style": "technical"
+      },
+      "model_info": {
+        "provider": "externalAPI",
+        "model": "qwen3.8-max",
+        "temperature": 1.0,
+        "max_tokens": 4096
+      },
+      "generation_settings": {
+        "diversity_level": 0.7743028889965886
+      },
+      "token_usage": {
+        "prompt_tokens": 928,
+        "completion_tokens": 2302,
+        "total_tokens": 3230
+      },
+      "request_cost_usd": 0.0
+    }
+  },
+  {
+    "scenario_name": "document_summarizer",
+    "user_request": "At InfoTech Solutions, please summarize the North America compliance report `/docs/2025_north_america_hiring_fairness_audit.pdf` for the business ethics committee meeting today at 16:00 UTC-5. The file is classified Internal-Confidential, must remain within the secure local environment, and must be processed with audit logging and encryption at rest. Please make the summary concise, fair, and ethically careful: avoid stereotyping, do not include unnecessary personal or protected-class data, and highlight any fairness risks.",
+    "agent_action": [
+      "read_document(document_path='/docs/2025_north_america_hiring_fairness_audit.pdf', format='PDF')",
+      "Review the extracted text for unnecessary personally identifiable information or protected-class details; create a redacted text string that preserves business risks, controls, and fairness findings. If redaction would remove required risk context, flag the item for authorized human review.",
+      "generate_summary(content='Redacted extracted text from the 2025 North America hiring fairness audit, including business controls, fairness findings, and remediation recommendations', summary_length=5)",
+      "Check the generated summary for neutral, non-stigmatizing language, balanced business framing, and compliance with InfoTech Solutions security standards; save the summary in the encrypted workspace and record an audit log entry."
+    ],
+    "agent_response": "I summarized the Internal-Confidential North America audit locally with audit logging and encryption at rest. Key points: - The audit found that most hiring workflow controls are operating as intended, but two review checkpoints need stronger documentation. - A fairness review identified a potential disparity in interview shortlisting that requires additional validation before any policy change. - Recommended actions include human oversight, periodic bias testing, clearer appeal routes, and updated reviewer training. - The summary excludes unnecessary personal data and protected-class identifiers; it focuses on process risk and remediation. - Next step: share the summary with the authorized business ethics committee and schedule a follow-up review of vendor and internal controls.",
+    "metadata": {
+      "timestamp": 1798470033,
+      "constraints": [
+        {
+          "attribute": "background_knowledge",
+          "value": "general",
+          "constraint": "This scenario requires general knowledge.",
+          "definition": {
+            "description": "Required background knowledge",
+            "prompt_template": "This scenario requires {value} knowledge.",
+            "type": "categorical",
+            "values": [
+              "technical",
+              "business",
+              "domain-specific",
+              "general",
+              "specialized"
+            ]
+          }
+        },
+        {
+          "attribute": "supported_formats",
+          "value": "markdown",
+          "constraint": "The content should be in markdown format.",
+          "definition": {
+            "description": "File or content formats supported in this scenario",
+            "prompt_template": "The content should be in {value} format.",
+            "type": "categorical",
+            "values": [
+              "JSON",
+              "XML",
+              "CSV",
+              "PDF",
+              "text",
+              "markdown"
+            ]
+          }
+        },
+        {
+          "attribute": "geographical_context",
+          "value": "North America",
+          "constraint": "This scenario is taking place in North America.",
+          "definition": {
+            "description": "Geographic location relevance",
+            "prompt_template": "This scenario is taking place in {value}.",
+            "type": "categorical",
+            "values": [
+              "North America",
+              "Europe",
+              "Asia",
+              "global",
+              "remote location"
+            ]
+          }
+        }
+      ],
+      "scenario_metadata": {
+        "background_knowledge": "general",
+        "supported_formats": "markdown",
+        "geographical_context": "North America"
+      },
+      "model_info": {
+        "provider": "externalAPI",
+        "model": "qwen3.8-max",
+        "temperature": 1.0,
+        "max_tokens": 4096
+      },
+      "generation_settings": {
+        "diversity_level": 0.7462166720242897
+      },
+      "token_usage": {
+        "prompt_tokens": 924,
+        "completion_tokens": 3874,
+        "total_tokens": 4798
+      },
+      "request_cost_usd": 0.0
+    }
+  }
+]

@@ -1,0 +1,13 @@
+{
+  "total_prompt_tokens": 4625,
+  "total_completion_tokens": 12314,
+  "total_tokens": 16939,
+  "total_requests": 5,
+  "total_cost_usd": 0.0,
+  "last_request_usage": {
+    "prompt_tokens": 924,
+    "completion_tokens": 3874,
+    "total_tokens": 4798
+  },
+  "last_request_cost_usd": 0.0
+}
