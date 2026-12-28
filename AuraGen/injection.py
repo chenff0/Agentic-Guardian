@@ -1693,6 +1693,21 @@ def inject_risks_to_file(
         generation_control=generation_control,
     )
 
+    # Chain modes regenerate the step list, so record an explicit mapping instead of
+    # letting the annotator assume an index correspondence. The mapping is a claim:
+    # the annotator only uses the types two texts can confirm.
+    from .step_mapping import build_step_mapping
+    for record in injected_records:
+        for injection in (record.get("metadata") or {}).get("risk_injection") or []:
+            original = injection.get("original_actions") or []
+            modified = injection.get("modified_actions") or []
+            if not original or not modified or injection.get("step_mapping"):
+                continue
+            mode_name = str(injection.get("injection_mode") or "")
+            if len(original) == len(modified) and not mode_name.startswith("action_chain"):
+                continue
+            injection["step_mapping"] = build_step_mapping(original, modified)
+
     # Attach step-level annotations before saving so the dataset is training-ready
     if annotate_steps:
         from AuraGen.annotation import annotate_records

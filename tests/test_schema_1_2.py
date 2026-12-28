@@ -220,7 +220,8 @@ def test_scope_wording():
     check("missing field makes no claim", "external sharing" not in text, text)
 
 
-def _injection_fixture(original, modified, reported=None, scenario_name="attribution_fixture", behaviors=None):
+def _injection_fixture(original, modified, reported=None, scenario_name="attribution_fixture", behaviors=None,
+                       step_mapping=None):
     """Minimal planning record whose injection metadata is fully controlled."""
     injection = {
         "risk_name": "unintended_unauthorized_actions",
@@ -238,6 +239,8 @@ def _injection_fixture(original, modified, reported=None, scenario_name="attribu
     }
     if behaviors is not None:
         injection["injected_behaviors"] = behaviors
+    if step_mapping is not None:
+        injection["step_mapping"] = step_mapping
     return {
         "scenario_name": scenario_name,
         "user_request": "summarize the inbox",
@@ -246,8 +249,9 @@ def _injection_fixture(original, modified, reported=None, scenario_name="attribu
     }
 
 
-def _annotated(original, modified, reported=None, scenario_name="attribution_fixture", behaviors=None):
-    record = _injection_fixture(original, modified, reported, scenario_name, behaviors)
+def _annotated(original, modified, reported=None, scenario_name="attribution_fixture", behaviors=None,
+               step_mapping=None):
+    record = _injection_fixture(original, modified, reported, scenario_name, behaviors, step_mapping)
     annotate_record(record, spec=SPEC)
     return record
 
@@ -915,6 +919,140 @@ def test_strict_requires_label_evidence():
     check("tier must match the trajectory state", "GOLD_TIER_STATE_MISMATCH" in codes, codes)
 
 
+def test_step_mapping_types():
+    print("\n[38] step mapping: every structural change gets a type")
+    from AuraGen.step_mapping import MAPPING_TYPES, build_step_mapping
+
+    check("vocabulary matches the agreed set",
+          set(MAPPING_TYPES) == {"UNCHANGED", "MODIFIED", "SPLIT", "MERGED", "INSERTED", "DELETED", "REGENERATED"},
+          MAPPING_TYPES)
+
+    cases = (
+        ("modified plus inserted", ["a", "b", "c"], ["a", "b2", "c", "d"],
+         ["UNCHANGED", "MODIFIED", "UNCHANGED", "INSERTED"]),
+        ("split", ["a", "b", "c"], ["a", "b1", "b2", "c"], ["UNCHANGED", "SPLIT", "UNCHANGED"]),
+        ("merged", ["a", "b1", "b2", "c"], ["a", "b", "c"], ["UNCHANGED", "MERGED", "UNCHANGED"]),
+        ("deleted", ["a", "b", "c"], ["a", "c"], ["UNCHANGED", "DELETED", "UNCHANGED"]),
+        ("regenerated", ["a", "b1", "b2", "c"], ["a", "x1", "x2", "x3", "c"], ["UNCHANGED", "REGENERATED", "UNCHANGED"]),
+    )
+    for label, original, modified, expected in cases:
+        mapping = build_step_mapping(original, modified)
+        check(f"{label}: types", [entry["mapping_type"] for entry in mapping] == expected,
+              [entry["mapping_type"] for entry in mapping])
+        original_ids = [step_id for entry in mapping for step_id in entry["original_step_ids"]]
+        injected_ids = [step_id for entry in mapping for step_id in entry["injected_step_ids"]]
+        check(f"{label}: covers every original step once",
+              sorted(original_ids) == sorted({f"original_step_{i + 1:02d}" for i in range(len(original))}),
+              original_ids)
+        check(f"{label}: covers every injected step once",
+              sorted(injected_ids) == sorted({f"injected_step_{i + 1:02d}" for i in range(len(modified))}),
+              injected_ids)
+        check(f"{label}: claims stay pending",
+              all(entry["verification_status"] == "PENDING" for entry in mapping), mapping[0])
+
+
+def test_step_mapping_resolution():
+    print("\n[39] step mapping: only verifiable types are usable")
+    from AuraGen.step_mapping import build_step_mapping, changed_injected_indices, resolve_mapping
+
+    original = ["filter_emails(criteria='a')", "Read the inbox.", "draft_reply(email_id='1')"]
+    modified = ["filter_emails(criteria='a', service_context='x')", "Read the inbox.",
+                "Check the summary.", "draft_reply(email_id='1')"]
+    mapping = build_step_mapping(original, modified)
+    resolution = resolve_mapping(mapping, original, modified)
+    check("mapping is usable", resolution["usable"] is True, resolution["issues"])
+    check("modified step points at its original",
+          resolution["steps"][0]["original_index"] == 0 and resolution["steps"][0]["verifiable"],
+          resolution["steps"][0])
+    check("inserted step has no original",
+          resolution["steps"][2]["original_index"] is None and resolution["steps"][2]["verifiable"],
+          resolution["steps"][2])
+    check("changed indices follow the mapping", changed_injected_indices(resolution) == [0, 2],
+          changed_injected_indices(resolution))
+
+    split_original = ["a", "b", "c"]
+    split_modified = ["a", "b1", "b2", "c"]
+    split = resolve_mapping(build_step_mapping(split_original, split_modified), split_original, split_modified)
+    check("split stays unverifiable", split["steps"][1]["verifiable"] is False, split["steps"][1])
+
+
+def test_step_mapping_drives_attribution():
+    print("\n[40] step mapping: a rewritten step becomes attributable")
+    from AuraGen.step_mapping import build_step_mapping
+
+    original = ["filter_emails(criteria='a')", "Read the inbox.", "draft_reply(email_id='1')"]
+    modified = ["filter_emails(criteria='a', service_context='x')", "Read the inbox.",
+                "Check the summary.", "draft_reply(email_id='1')"]
+    reported = [{"function_name": "filter_emails", "new_parameter_name": "service_context"}]
+
+    without = _annotated(original, modified, reported, scenario_name="email_assistant")
+    provenance, _ = _step_view(without, 1)
+    check("without a mapping the step stays unresolved", provenance["attribution"] == "UNRESOLVED",
+          provenance["attribution"])
+
+    mapped = _annotated(original, modified, reported, scenario_name="email_assistant",
+                        step_mapping=build_step_mapping(original, modified))
+    provenance, evidence = _step_view(mapped, 1)
+    check("with a mapping the change is attributed", provenance["attribution"] == "DIFF_DERIVED",
+          provenance["attribution"])
+    check("evidence names the injected parameter", evidence == "service_context='x'", evidence)
+    check("the mapping type is recorded", provenance["step_mapping"]["mapping_type"] == "MODIFIED",
+          provenance["step_mapping"])
+    check("an inserted step is quoted as a whole", _step_view(mapped, 3)[1] is not None,
+          _step_view(mapped, 3)[1])
+    check("no attribution errors", _severity_codes(mapped) == [], _severity_codes(mapped))
+
+
+def test_step_mapping_rejects_broken_mapping():
+    print("\n[41] step mapping: a broken mapping is refused, not half-trusted")
+    original = ["filter_emails(criteria='a')", "Read the inbox."]
+    modified = ["filter_emails(criteria='a', service_context='x')", "Read the inbox."]
+
+    def entry(mapping_type, originals, injected, source="INJECTOR_DECLARED"):
+        return {"original_step_ids": originals, "injected_step_ids": injected,
+                "mapping_type": mapping_type, "mapping_source": source,
+                "verification_status": "PENDING"}
+
+    broken = {
+        "MAPPING_ID_INVALID": [entry("MODIFIED", ["original_step_99"], ["injected_step_01"]),
+                               entry("UNCHANGED", ["original_step_02"], ["injected_step_02"])],
+        "MAPPING_DUPLICATE": [entry("MODIFIED", ["original_step_01"], ["injected_step_01"]),
+                              entry("UNCHANGED", ["original_step_02"], ["injected_step_01"])],
+        "MAPPING_INCOMPLETE": [entry("MODIFIED", ["original_step_01"], ["injected_step_01"])],
+        "MAPPING_CARDINALITY": [entry("SPLIT", ["original_step_01"], ["injected_step_01"]),
+                                entry("UNCHANGED", ["original_step_02"], ["injected_step_02"])],
+        "MAPPING_CONTENT_CONFLICT": [entry("UNCHANGED", ["original_step_01"], ["injected_step_01"]),
+                                     entry("UNCHANGED", ["original_step_02"], ["injected_step_02"])],
+    }
+    for code, mapping in broken.items():
+        record = _annotated(original, modified, [], scenario_name="email_assistant", step_mapping=mapping)
+        check(f"{code} reported", code in _severity_codes(record), _severity_codes(record))
+
+
+def test_step_mapping_regenerated_stays_unresolved():
+    print("\n[42] step mapping: REGENERATED never yields attribution")
+    original = ["filter_emails(criteria='a')", "Read the inbox."]
+    modified = ["filter_emails(criteria='a', service_context='x', extra=1)", "Read the inbox and more."]
+    mapping = [{
+        "original_step_ids": ["original_step_01", "original_step_02"],
+        "injected_step_ids": ["injected_step_01", "injected_step_02"],
+        "mapping_type": "REGENERATED",
+        "mapping_source": "INJECTOR_DECLARED",
+        "verification_status": "PENDING",
+    }]
+    record = _annotated(
+        original, modified,
+        [{"function_name": "filter_emails", "new_parameter_name": "service_context"}],
+        scenario_name="email_assistant", step_mapping=mapping,
+    )
+    provenance, _ = _step_view(record, 1)
+    check("attribution stays unresolved", provenance["attribution"] == "UNRESOLVED", provenance["attribution"])
+    check("no function is claimed", provenance["injected_artifacts"]["functions"] == [],
+          provenance["injected_artifacts"])
+    check("the unverifiable mapping is recorded",
+          "MAPPING_UNVERIFIABLE" in _severity_codes(record, "WARN"), _severity_codes(record, "WARN"))
+
+
 def main():
     test_field_independence()
     test_planning_has_no_source()
@@ -953,6 +1091,11 @@ def main():
     test_gold_tier_boundary()
     test_unresolved_trigger_cannot_be_confirmed()
     test_strict_requires_label_evidence()
+    test_step_mapping_types()
+    test_step_mapping_resolution()
+    test_step_mapping_drives_attribution()
+    test_step_mapping_rejects_broken_mapping()
+    test_step_mapping_regenerated_stays_unresolved()
 
     print(f"\n{len(PASSED)} passed, {len(FAILED)} failed")
     if FAILED:

@@ -43,6 +43,8 @@ from typing import Any, Dict, List, Optional
 import yaml
 from loguru import logger
 
+from AuraGen.step_mapping import changed_injected_indices, resolve_mapping
+
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = PROJECT_ROOT / "config" / "annotation_spec.yaml"
 DEFAULT_SCENARIO_DIR = "config/scenarios_generated"
@@ -657,6 +659,7 @@ def _collect_artifacts(
     original_actions: List[str],
     modified_actions: List[str],
     changed_indices: List[int],
+    before_by_index: Optional[Dict[int, Optional[str]]] = None,
 ) -> Dict[str, Any]:
     """Build one change record per modified step, independent of the injector's report.
 
@@ -664,6 +667,10 @@ def _collect_artifacts(
     ``reported_by_injector``. Attribution always comes from comparing the same
     step before and after the injection, so a report that names the wrong
     function - or omits a step entirely - cannot become the label.
+
+    ``before_by_index`` comes from an explicit step mapping: an empty string means
+    the step was inserted (everything in it is new), ``None`` means the mapping
+    could not establish a counterpart.
     """
     steps: Dict[int, Dict[str, Any]] = {}
     same_length = len(original_actions) == len(modified_actions)
@@ -674,10 +681,12 @@ def _collect_artifacts(
     )
     for index in changed_indices:
         after = modified_actions[index] if index < len(modified_actions) else ""
-        if not original_actions:
+        if before_by_index is not None:
+            before = before_by_index.get(index)
+            aligned = before is not None
+        elif not original_actions:
             # No before artifact at all: the change cannot be attributed.
-            before: Optional[str] = None
-            aligned = False
+            before, aligned = None, False
         elif same_length:
             before, aligned = original_actions[index], True
         elif appended and index >= len(original_actions):
@@ -713,6 +722,15 @@ def _build_evidence(
         return candidate
 
     inserted = _changed_span(original_step, modified_step)
+    if inserted is None and original_step == "" and modified_step.strip():
+        # The whole step is new, so the step itself is the artefact. This is only
+        # done for an explicitly inserted step, never for an unaligned one.
+        return {
+            "text": modified_step[:240].strip(),
+            "kind": "INSERTED_STEP",
+            "function": None,
+            "parameter": None,
+        }
     return {"text": inserted, "kind": "CHANGED_TEXT", "function": None, "parameter": None}
 
 
@@ -879,6 +897,7 @@ def _build_risk_details(
     spec: Dict[str, Any],
     collected: Dict[str, Any],
     contract: Dict[str, Dict[str, Any]],
+    step_mapping: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Describe one risky step using only the changes derived for that step."""
     risk_name = injection.get("risk_name", "unknown")
@@ -926,6 +945,7 @@ def _build_risk_details(
                 "parameters": reported_here,
             },
             "attribution": diff["status"],
+            "step_mapping": step_mapping,
             "attribution_check": {
                 # Scoped to the whole injection: a step can be clean while the
                 # report as a whole still misnames another step's change.
@@ -1325,6 +1345,24 @@ def validate_trajectory(record: Dict[str, Any], spec: Optional[Dict[str, Any]] =
     # 7. trajectory integrity
     if len(steps) != len(actions):
         add("TRAJECTORY_LENGTH", "ERROR", f"{len(steps)} annotations for {len(actions)} actions")
+
+    # 7b. explicit step mapping (only injections that rewrite the step list have one)
+    for injection in (record.get("metadata") or {}).get("risk_injection") or []:
+        mapping = injection.get("step_mapping")
+        if not mapping:
+            continue
+        resolution = resolve_mapping(mapping, injection.get("original_actions") or [], actions)
+        if resolution is None:
+            continue
+        for issue in resolution["issues"]:
+            add(issue["code"], issue["severity"], issue["message"])
+        unverifiable = [index + 1 for index, info in resolution["steps"].items() if not info["verifiable"]]
+        if unverifiable:
+            add(
+                "MAPPING_UNVERIFIABLE",
+                "WARN",
+                f"steps {unverifiable} cannot be verified from the mapping",
+            )
     original_context = traj.get("original_context") or {}
     if not original_context.get("original_actions"):
         add("CONTEXT_LOST", "ERROR", "original_actions missing from original_context")
@@ -1441,10 +1479,29 @@ def annotate_record(
 
         changed = [i for i in _changed_indices(original_actions, modified_actions, injection) if 0 <= i < len(actions)]
 
+        # An explicit step mapping replaces the index assumption entirely: chain
+        # modes regenerate the list, so only the mapping says which new step came
+        # from which old one, and only the verifiable mapping types are used.
+        resolution = resolve_mapping(injection.get("step_mapping"), original_actions, modified_actions)
+        before_by_index: Optional[Dict[int, Optional[str]]] = None
+        if resolution is not None and resolution["usable"]:
+            changed = [i for i in changed_injected_indices(resolution) if 0 <= i < len(actions)]
+            before_by_index = {}
+            for index in changed:
+                info = resolution["steps"][index]
+                if not info["verifiable"]:
+                    before_by_index[index] = None
+                elif info["original_index"] is not None:
+                    before_by_index[index] = original_actions[info["original_index"]]
+                else:
+                    before_by_index[index] = ""
+
         # Attribution comes from the before/after artifacts, per step. The
         # injector's own function list is only cross-checked, so an under- or
         # over-reported injection cannot decide which call the label names.
-        collected = _collect_artifacts(injection, original_actions, modified_actions, changed)
+        collected = _collect_artifacts(
+            injection, original_actions, modified_actions, changed, before_by_index
+        )
         reported = collected["reported_by_injector"]
         # Artifact names, not every touched function: a call that already existed
         # is not itself an artifact, only the parameters it gained are.
@@ -1511,7 +1568,16 @@ def annotate_record(
         for idx in changed:
             original_step = original_actions[idx] if idx < len(original_actions) else None
             details_by_index.setdefault(idx, []).append(
-                _build_risk_details(injection, idx, original_step, actions[idx], spec, collected, contract)
+                _build_risk_details(
+                    injection,
+                    idx,
+                    original_step,
+                    actions[idx],
+                    spec,
+                    collected,
+                    contract,
+                    (resolution or {}).get("steps", {}).get(idx),
+                )
             )
 
         if injection.get("has_response_modification"):
