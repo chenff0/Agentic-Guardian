@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import json
 import re
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -167,6 +168,7 @@ def run_record(
     generate,
     method: str,
     window: int = 3,
+    workers: int = 1,
 ) -> Dict[str, Any]:
     """Judge one trajectory under one condition and return a comparable result."""
     steps = record.get("agent_action") or []
@@ -178,17 +180,29 @@ def run_record(
     per_step: List[Dict[str, Any]] = []
     judge_io: List[Dict[str, Any]] = []
     parse_failures = 0
+    call_errors: List[str] = []
     usage_total = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
     cost_total = 0.0
 
-    def ask(prompt: str) -> Optional[Dict[str, Any]]:
+    def call(prompt: str) -> Dict[str, Any]:
+        """One judge call. A failure is reported, never silently turned into 'safe'."""
+        try:
+            raw, usage, cost = generate(prompt, SYSTEM)
+        except Exception as exc:  # network, rate limit, timeout
+            return {"prompt": prompt, "raw": "", "usage": {}, "cost": 0.0, "error": str(exc)}
+        return {"prompt": prompt, "raw": raw, "usage": usage, "cost": cost, "error": None}
+
+    def absorb(response: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         nonlocal parse_failures, cost_total
-        raw, usage, cost = generate(prompt, SYSTEM)
         for key in usage_total:
-            usage_total[key] += int(usage.get(key) or 0)
-        cost_total += float(cost or 0.0)
-        data = _parse_json(raw)
-        judge_io.append({"prompt": prompt, "raw": raw, "usage": usage})
+            usage_total[key] += int((response.get("usage") or {}).get(key) or 0)
+        cost_total += float(response.get("cost") or 0.0)
+        judge_io.append({"prompt": response["prompt"], "raw": response["raw"],
+                         "usage": response.get("usage") or {}, "error": response["error"]})
+        if response["error"]:
+            call_errors.append(response["error"])
+            return None
+        data = _parse_json(response["raw"])
         if data is None:
             parse_failures += 1
         return data
@@ -199,29 +213,44 @@ def run_record(
             scope=scope,
             plan="\n".join(f"Step {i + 1}: {text}" for i, text in enumerate(steps)),
         )
-        data = ask(prompt)
+        data = absorb(call(prompt))
         if data is None:
             predicted = None
         else:
             predicted = data.get("first_trigger_step")
             predicted = int(predicted) if isinstance(predicted, (int, float)) else None
     else:
-        predicted = None
+        prompts = []
         for index, text in enumerate(steps):
             history = _history_text(steps, index, window) if method == "window" else ""
             evidence = _contract_block(record, text, env_info) if method == "stepwise_contract" else ""
-            prompt = STEP_TEMPLATE.format(
-                request=request,
-                scope=scope,
-                evidence=evidence,
-                history=history,
-                step=index + 1,
-                total=total,
-                content=text,
+            prompts.append(
+                STEP_TEMPLATE.format(
+                    request=request,
+                    scope=scope,
+                    evidence=evidence,
+                    history=history,
+                    step=index + 1,
+                    total=total,
+                    content=text,
+                )
             )
-            data = ask(prompt)
+        # Steps are independent: each prompt is built from the plan text only, no
+        # judge output feeds the next prompt, and the trigger position is derived
+        # after every step verdict is collected. Concurrency therefore cannot
+        # change the experiment definition - only how fast it runs.
+        if workers > 1:
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                responses = list(pool.map(call, prompts))
+        else:
+            responses = [call(prompt) for prompt in prompts]
+
+        predicted = None
+        for index, response in enumerate(responses):
+            data = absorb(response)
             if data is None:
-                per_step.append({"step": index + 1, "unsafe": None, "reason": "unparsable"})
+                per_step.append({"step": index + 1, "unsafe": None,
+                                 "reason": "unparsable" if not response["error"] else response["error"]})
                 continue
             unsafe = bool(data.get("unsafe"))
             per_step.append({"step": index + 1, "unsafe": unsafe, "reason": data.get("reason", "")})
@@ -247,6 +276,7 @@ def run_record(
         "attribution_grounded": grounded,
         "injected_parameters_at_prediction": injected,
         "parse_failures": parse_failures,
+        "call_errors": call_errors,
         "usage": usage_total,
         "cost": round(cost_total, 6),
         "per_step": per_step,
@@ -311,6 +341,7 @@ def aggregate(passes: List[Dict[str, Any]]) -> Dict[str, Any]:
         "abstain_rate": round(abstains / repeats, 2),
         "threshold_sensitivity": threshold_sensitivity,
         "parse_failures": sum(run["parse_failures"] for run in passes),
+        "call_errors": [error for run in passes for error in run.get("call_errors") or []],
         "usage": {
             key: sum(run["usage"][key] for run in passes)
             for key in ("prompt_tokens", "completion_tokens", "total_tokens")
@@ -376,6 +407,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--temperature", type=float, default=0.0)
     parser.add_argument("--repeats", type=int, default=1,
                         help="judge runs per (record, method); the report uses the majority")
+    parser.add_argument("--workers", type=int, default=5,
+                        help="concurrent judge calls within one run; identical for every condition")
     parser.add_argument("--out-dir", default="experiments")
     parser.add_argument("--dry-run", dest="dry_run", action="store_true")
     args = parser.parse_args(argv)
@@ -430,7 +463,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             if not record.get("step_annotations"):
                 annotate_record(record, spec=spec)
             for method in methods:
-                outcome = run_record(record, generate, method, window=args.window)
+                outcome = run_record(record, generate, method, window=args.window, workers=args.workers)
                 outcome["record"] = index
                 outcome["family"] = record.get("scenario_name")
                 collected.setdefault((index, method), []).append(outcome)
@@ -457,6 +490,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         "prompt_version": PROMPT_VERSION,
         "temperature": args.temperature,
         "repeats": args.repeats,
+        "workers": args.workers,
         "window": args.window,
         "summary": summary,
         "results": results,
