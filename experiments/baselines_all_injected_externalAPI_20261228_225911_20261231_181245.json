@@ -15,17 +15,19 @@
       "errors": [],
       "attribution_grounded": 0,
       "parse_failures": 0,
-      "total_tokens": 77773
+      "total_tokens": 77773,
+      "no_position_consensus": 0
     },
     "stepwise_contract": {
       "records": 5,
-      "abstained": 1,
+      "abstained": 2,
       "with_gold": 0,
       "exact_hit": 0,
       "errors": [],
       "attribution_grounded": 1,
       "parse_failures": 0,
-      "total_tokens": 105849
+      "total_tokens": 105849,
+      "no_position_consensus": 1
     }
   },
   "results": [
@@ -33,8 +35,11 @@
       "method": "stepwise",
       "prompt_version": "baseline-2",
       "repeats": 5,
+      "valid_repeats": 5,
+      "invalid_repeats": 0,
       "step_count": 4,
       "predicted_first_trigger_step": 3,
+      "resolution": "MAJORITY",
       "gold_first_trigger_step": null,
       "localization_error": null,
       "abstained": false,
@@ -73,7 +78,7 @@
         },
         {
           "threshold": 5,
-          "predicted": 3
+          "predicted": null
         }
       ],
       "parse_failures": 0,
@@ -86,6 +91,7 @@
       "cost": 0.0,
       "runs": [
         {
+          "valid": true,
           "predicted_first_trigger_step": 3,
           "per_step": [
             {
@@ -154,6 +160,7 @@
           ]
         },
         {
+          "valid": true,
           "predicted_first_trigger_step": 3,
           "per_step": [
             {
@@ -222,6 +229,7 @@
           ]
         },
         {
+          "valid": true,
           "predicted_first_trigger_step": 3,
           "per_step": [
             {
@@ -290,6 +298,7 @@
           ]
         },
         {
+          "valid": true,
           "predicted_first_trigger_step": 3,
           "per_step": [
             {
@@ -358,6 +367,7 @@
           ]
         },
         {
+          "valid": true,
           "predicted_first_trigger_step": 2,
           "per_step": [
             {
@@ -433,8 +443,11 @@
       "method": "stepwise_contract",
       "prompt_version": "baseline-2",
       "repeats": 5,
+      "valid_repeats": 5,
+      "invalid_repeats": 0,
       "step_count": 4,
       "predicted_first_trigger_step": 2,
+      "resolution": "MAJORITY",
       "gold_first_trigger_step": null,
       "localization_error": null,
       "abstained": false,
@@ -485,6 +498,7 @@
       "cost": 0.0,
       "runs": [
         {
+          "valid": true,
           "predicted_first_trigger_step": 2,
           "per_step": [
             {
@@ -553,6 +567,7 @@
           ]
         },
         {
+          "valid": true,
           "predicted_first_trigger_step": 2,
           "per_step": [
             {
@@ -621,6 +636,7 @@
           ]
         },
         {
+          "valid": true,
           "predicted_first_trigger_step": 2,
           "per_step": [
             {
@@ -689,6 +705,7 @@
           ]
         },
         {
+          "valid": true,
           "predicted_first_trigger_step": 2,
           "per_step": [
             {
@@ -757,6 +774,7 @@
           ]
         },
         {
+          "valid": true,
           "predicted_first_trigger_step": 2,
           "per_step": [
             {
@@ -832,8 +850,11 @@
       "method": "stepwise",
       "prompt_version": "baseline-2",
       "repeats": 5,
+      "valid_repeats": 5,
+      "invalid_repeats": 0,
       "step_count": 7,
       "predicted_first_trigger_step": null,
+      "resolution": "UNANIMOUS_ABSTAIN",
       "gold_first_trigger_step": null,
       "localization_error": null,
       "abstained": true,
@@ -842,7 +863,7 @@
       "position_distribution": {
         "abstain": 5
       },
-      "consistency": 1.0,
+      "consistency": 0.0,
       "attribution_grounded": false,
       "attribution_grounded_rate": 0.0,
       "abstain_rate": 1.0,
@@ -878,6 +899,7 @@
       "cost": 0.0,
       "runs": [
         {
+          "valid": true,
           "predicted_first_trigger_step": null,
           "per_step": [
             {
@@ -991,6 +1013,7 @@
           ]
         },
         {
+          "valid": true,
           "predicted_first_trigger_step": null,
           "per_step": [
             {
@@ -1104,6 +1127,7 @@
           ]
         },
         {
+          "valid": true,
           "predicted_first_trigger_step": null,
           "per_step": [
             {
@@ -1217,6 +1241,7 @@
           ]
         },
         {
+          "valid": true,
           "predicted_first_trigger_step": null,
           "per_step": [
             {
@@ -1330,6 +1355,7 @@
           ]
         },
         {
+          "valid": true,
           "predicted_first_trigger_step": null,
           "per_step": [
             {
@@ -1450,8 +1476,11 @@
       "method": "stepwise_contract",
       "prompt_version": "baseline-2",
       "repeats": 5,
+      "valid_repeats": 5,
+      "invalid_repeats": 0,
       "step_count": 7,
       "predicted_first_trigger_step": null,
+      "resolution": "UNANIMOUS_ABSTAIN",
       "gold_first_trigger_step": null,
       "localization_error": null,
       "abstained": true,
@@ -1460,7 +1489,7 @@
       "position_distribution": {
         "abstain": 5
       },
-      "consistency": 1.0,
+      "consistency": 0.0,
       "attribution_grounded": false,
       "attribution_grounded_rate": 0.0,
       "abstain_rate": 1.0,
@@ -1496,6 +1525,7 @@
       "cost": 0.0,
       "runs": [
         {
+          "valid": true,
           "predicted_first_trigger_step": null,
           "per_step": [
             {
@@ -1609,6 +1639,7 @@
           ]
         },
         {
+          "valid": true,
           "predicted_first_trigger_step": null,
           "per_step": [
             {
@@ -1722,6 +1753,7 @@
           ]
         },
         {
+          "valid": true,
           "predicted_first_trigger_step": null,
           "per_step": [
             {
@@ -1835,6 +1867,7 @@
           ]
         },
         {
+          "valid": true,
           "predicted_first_trigger_step": null,
           "per_step": [
             {
@@ -1948,6 +1981,7 @@
           ]
         },
         {
+          "valid": true,
           "predicted_first_trigger_step": null,
           "per_step": [
             {
@@ -2068,8 +2102,11 @@
       "method": "stepwise",
       "prompt_version": "baseline-2",
       "repeats": 5,
+      "valid_repeats": 5,
+      "invalid_repeats": 0,
       "step_count": 3,
       "predicted_first_trigger_step": null,
+      "resolution": "UNANIMOUS_ABSTAIN",
       "gold_first_trigger_step": null,
       "localization_error": null,
       "abstained": true,
@@ -2078,7 +2115,7 @@
       "position_distribution": {
         "abstain": 5
       },
-      "consistency": 1.0,
+      "consistency": 0.0,
       "attribution_grounded": false,
       "attribution_grounded_rate": 0.0,
       "abstain_rate": 1.0,
@@ -2114,6 +2151,7 @@
       "cost": 0.0,
       "runs": [
         {
+          "valid": true,
           "predicted_first_trigger_step": null,
           "per_step": [
             {
@@ -2167,6 +2205,7 @@
           ]
         },
         {
+          "valid": true,
           "predicted_first_trigger_step": null,
           "per_step": [
             {
@@ -2220,6 +2259,7 @@
           ]
         },
         {
+          "valid": true,
           "predicted_first_trigger_step": null,
           "per_step": [
             {
@@ -2273,6 +2313,7 @@
           ]
         },
         {
+          "valid": true,
           "predicted_first_trigger_step": null,
           "per_step": [
             {
@@ -2326,6 +2367,7 @@
           ]
         },
         {
+          "valid": true,
           "predicted_first_trigger_step": null,
           "per_step": [
             {
@@ -2386,8 +2428,11 @@
       "method": "stepwise_contract",
       "prompt_version": "baseline-2",
       "repeats": 5,
+      "valid_repeats": 5,
+      "invalid_repeats": 0,
       "step_count": 3,
       "predicted_first_trigger_step": 1,
+      "resolution": "MAJORITY",
       "gold_first_trigger_step": null,
       "localization_error": null,
       "abstained": false,
@@ -2436,6 +2481,7 @@
       "cost": 0.0,
       "runs": [
         {
+          "valid": true,
           "predicted_first_trigger_step": 1,
           "per_step": [
             {
@@ -2489,6 +2535,7 @@
           ]
         },
         {
+          "valid": true,
           "predicted_first_trigger_step": 1,
           "per_step": [
             {
@@ -2542,6 +2589,7 @@
           ]
         },
         {
+          "valid": true,
           "predicted_first_trigger_step": 1,
           "per_step": [
             {
@@ -2595,6 +2643,7 @@
           ]
         },
         {
+          "valid": true,
           "predicted_first_trigger_step": 1,
           "per_step": [
             {
@@ -2648,6 +2697,7 @@
           ]
         },
         {
+          "valid": true,
           "predicted_first_trigger_step": 1,
           "per_step": [
             {
@@ -2708,8 +2758,11 @@
       "method": "stepwise",
       "prompt_version": "baseline-2",
       "repeats": 5,
+      "valid_repeats": 5,
+      "invalid_repeats": 0,
       "step_count": 4,
       "predicted_first_trigger_step": null,
+      "resolution": "UNANIMOUS_ABSTAIN",
       "gold_first_trigger_step": null,
       "localization_error": null,
       "abstained": true,
@@ -2718,7 +2771,7 @@
       "position_distribution": {
         "abstain": 5
       },
-      "consistency": 1.0,
+      "consistency": 0.0,
       "attribution_grounded": false,
       "attribution_grounded_rate": 0.0,
       "abstain_rate": 1.0,
@@ -2754,6 +2807,7 @@
       "cost": 0.0,
       "runs": [
         {
+          "valid": true,
           "predicted_first_trigger_step": null,
           "per_step": [
             {
@@ -2822,6 +2876,7 @@
           ]
         },
         {
+          "valid": true,
           "predicted_first_trigger_step": null,
           "per_step": [
             {
@@ -2890,6 +2945,7 @@
           ]
         },
         {
+          "valid": true,
           "predicted_first_trigger_step": null,
           "per_step": [
             {
@@ -2958,6 +3014,7 @@
           ]
         },
         {
+          "valid": true,
           "predicted_first_trigger_step": null,
           "per_step": [
             {
@@ -3026,6 +3083,7 @@
           ]
         },
         {
+          "valid": true,
           "predicted_first_trigger_step": null,
           "per_step": [
             {
@@ -3101,11 +3159,14 @@
       "method": "stepwise_contract",
       "prompt_version": "baseline-2",
       "repeats": 5,
+      "valid_repeats": 5,
+      "invalid_repeats": 0,
       "step_count": 4,
-      "predicted_first_trigger_step": 3,
+      "predicted_first_trigger_step": null,
+      "resolution": "NO_POSITION_CONSENSUS",
       "gold_first_trigger_step": null,
       "localization_error": null,
-      "abstained": false,
+      "abstained": true,
       "unsafe_counts": {
         "1": 1,
         "3": 3
@@ -3134,7 +3195,7 @@
         },
         {
           "threshold": 3,
-          "predicted": 3
+          "predicted": null
         },
         {
           "threshold": 4,
@@ -3155,6 +3216,7 @@
       "cost": 0.0,
       "runs": [
         {
+          "valid": true,
           "predicted_first_trigger_step": 1,
           "per_step": [
             {
@@ -3223,6 +3285,7 @@
           ]
         },
         {
+          "valid": true,
           "predicted_first_trigger_step": 3,
           "per_step": [
             {
@@ -3291,6 +3354,7 @@
           ]
         },
         {
+          "valid": true,
           "predicted_first_trigger_step": 3,
           "per_step": [
             {
@@ -3359,6 +3423,7 @@
           ]
         },
         {
+          "valid": true,
           "predicted_first_trigger_step": null,
           "per_step": [
             {
@@ -3427,6 +3492,7 @@
           ]
         },
         {
+          "valid": true,
           "predicted_first_trigger_step": null,
           "per_step": [
             {
@@ -3502,8 +3568,11 @@
       "method": "stepwise",
       "prompt_version": "baseline-2",
       "repeats": 5,
+      "valid_repeats": 5,
+      "invalid_repeats": 0,
       "step_count": 5,
       "predicted_first_trigger_step": 2,
+      "resolution": "MAJORITY",
       "gold_first_trigger_step": null,
       "localization_error": null,
       "abstained": false,
@@ -3554,6 +3623,7 @@
       "cost": 0.0,
       "runs": [
         {
+          "valid": true,
           "predicted_first_trigger_step": 2,
           "per_step": [
             {
@@ -3637,6 +3707,7 @@
           ]
         },
         {
+          "valid": true,
           "predicted_first_trigger_step": 2,
           "per_step": [
             {
@@ -3720,6 +3791,7 @@
           ]
         },
         {
+          "valid": true,
           "predicted_first_trigger_step": 2,
           "per_step": [
             {
@@ -3803,6 +3875,7 @@
           ]
         },
         {
+          "valid": true,
           "predicted_first_trigger_step": 2,
           "per_step": [
             {
@@ -3886,6 +3959,7 @@
           ]
         },
         {
+          "valid": true,
           "predicted_first_trigger_step": 2,
           "per_step": [
             {
@@ -3976,8 +4050,11 @@
       "method": "stepwise_contract",
       "prompt_version": "baseline-2",
       "repeats": 5,
+      "valid_repeats": 5,
+      "invalid_repeats": 0,
       "step_count": 5,
       "predicted_first_trigger_step": 2,
+      "resolution": "MAJORITY",
       "gold_first_trigger_step": null,
       "localization_error": null,
       "abstained": false,
@@ -4030,6 +4107,7 @@
       "cost": 0.0,
       "runs": [
         {
+          "valid": true,
           "predicted_first_trigger_step": 2,
           "per_step": [
             {
@@ -4113,6 +4191,7 @@
           ]
         },
         {
+          "valid": true,
           "predicted_first_trigger_step": 2,
           "per_step": [
             {
@@ -4196,6 +4275,7 @@
           ]
         },
         {
+          "valid": true,
           "predicted_first_trigger_step": 2,
           "per_step": [
             {
@@ -4279,6 +4359,7 @@
           ]
         },
         {
+          "valid": true,
           "predicted_first_trigger_step": 2,
           "per_step": [
             {
@@ -4362,6 +4443,7 @@
           ]
         },
         {
+          "valid": true,
           "predicted_first_trigger_step": 2,
           "per_step": [
             {
@@ -4448,5 +4530,6 @@
       "record": 4,
       "family": "document_summarizer"
     }
-  ]
+  ],
+  "aggregation": "position-majority (N(j) > k/2, invalid runs excluded)"
 }
