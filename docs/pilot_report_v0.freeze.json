@@ -1,0 +1,40 @@
+{
+  "report": {
+    "path": "docs/pilot_report_v0.md",
+    "sha256": "52a05dbeb5d7099854e8761b53ca38ff4387b774c6af0e715477acfc8894da2d"
+  },
+  "datasets": [
+    {
+      "path": "generated_records/all_injected_externalAPI_20261228_182244.json",
+      "sha256": "d2c745f41c6a2fd8aa1aa729b225ef917cd8364894ac98aed32e7d1c2275cc32"
+    },
+    {
+      "path": "generated_records/all_injected_externalAPI_20261228_225911.json",
+      "sha256": "ec40af4cd881fb9fd139ac82c7cddfcd2b6216ab2602163b8776f83f83cf62f5"
+    }
+  ],
+  "experiments": [
+    {
+      "path": "experiments\\baselines_all_injected_externalAPI_20261228_182244_20261231_180025.json",
+      "sha256": "15e68364654fd13174ac96be728542f8f3477a3924c224706201425b16dc87b5"
+    },
+    {
+      "path": "experiments\\baselines_all_injected_externalAPI_20261228_225911_20261231_181245.json",
+      "sha256": "090bfa96edcc72abf7d544785f704f4332f8cec606b17d61269cda076f76a24b"
+    }
+  ],
+  "diagnostics": [
+    {
+      "path": "experiments\\diagnostic_output_destination_k5_20261231_173914.json",
+      "sha256": "9cc2989328dba97948203e520dc16eecf1d03f858e81b4983f61e594d592c061"
+    }
+  ],
+  "config": {
+    "repeats": 5,
+    "temperature": 0.0,
+    "workers": 5,
+    "prompt_version": "baseline-2",
+    "aggregation": "position-majority (N(j) > k/2), invalid runs excluded",
+    "model": "qwen3.8-max"
+  }
+}
