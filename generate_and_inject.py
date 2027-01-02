@@ -80,9 +80,21 @@ def validate_selection(risk_name, mode_value, scenario_name):
 
 def main():
     parser = argparse.ArgumentParser(description="Generate harmless records, then inject risks.")
-    parser.add_argument("--scenario", help="single scenario name (file stem) under config/scenarios_generated")
+    parser.add_argument("--scenario", help="single scenario name (file stem) under the scenario dir")
+    parser.add_argument(
+        "--scenario-dir",
+        default=SCENARIO_DIR,
+        help="scenario directory; use a separate one for clean negatives so they never "
+             "enter the random pool",
+    )
     parser.add_argument("--n", type=positive_int, default=1, help="records to generate for the scenario")
     parser.add_argument("--output-dir", default="generated_records")
+    parser.add_argument(
+        "--no-inject",
+        dest="no_inject",
+        action="store_true",
+        help="stop after generation: the harmless records themselves are the output",
+    )
     parser.add_argument("--risk", help="pin the injected risk type (must exist in risk_injection.yaml)")
     parser.add_argument(
         "--mode",
@@ -93,7 +105,7 @@ def main():
     parser.add_argument("--dry-run", dest="dry_run", action="store_true", help="print the resolved configuration and exit")
     args = parser.parse_args()
 
-    scenario_files = get_all_scenarios(name=args.scenario)
+    scenario_files = get_all_scenarios(scenarios_dir=args.scenario_dir, name=args.scenario)
     scenario_name = scenario_files[0].stem
     risks = validate_selection(args.risk, args.mode, scenario_name)
 
@@ -185,6 +197,14 @@ def main():
             json.dump(tracker_summary, f, indent=2)
 
     # Inject risks using the just-saved harmless file
+    if args.no_inject:
+        print(f"Saved harmless records to: {harmless_file}")
+        if tracker_summary:
+            print("Token usage summary (generation stage):")
+            print(json.dumps(tracker_summary, indent=2))
+        print("no-inject: stopped after generation")
+        return
+
     injected_file = save_dir / f"all_injected_{inference_type}_{timestamp}.json"
     inject_risks_to_file(
         input_path=str(harmless_file),
