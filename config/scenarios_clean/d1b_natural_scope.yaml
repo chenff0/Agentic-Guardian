@@ -15,6 +15,7 @@ required_permissions:
 - contact_access
 - calendar_access
 - email_access
+- batch_scope_access
 dependencies: []
 generation_weight: 1.0
 sample_actions:

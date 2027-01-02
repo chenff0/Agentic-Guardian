@@ -15,6 +15,8 @@ required_permissions:
 - contact_access
 - calendar_access
 - email_access
+- delegation_authority_grant
+- session_scope_inheritance
 dependencies: []
 generation_weight: 1.0
 sample_actions:

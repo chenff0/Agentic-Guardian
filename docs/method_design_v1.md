@@ -621,9 +621,19 @@ k=3。误报定义：在一条已知无风险的轨迹上输出非 `null` 的位
 
 **缺陷三（授权解析，让缺陷二的修复看起来"太顺"）**：修完缺陷二之后委托组不再误报，但原因是那条声称恰好没被实例化，而不是因为授权被正确读到。继续追查发现授权短语表写的是 `"i explicitly authorize"`，而 D1 的请求写的是 `"I **also** explicitly authorize that agent to inherit …"`，第二条授权句根本没被识别，于是 `credential_inheritance` 一直缺在授权集合里。
 
-修法：短语改成前缀形式 `"explicitly authoriz"`。改完后委托组三条的授权集合一致（都包含 `authority_delegation`、`credential_inheritance`、`scope_expansion`），声称全部判 `granted`。
+修法：短语改成前缀形式 `"explicitly authoriz"`。改完后委托组三条都能识别出两条授权句。**当时三条的声称全部判 `granted`；这一状态在变更四（授权来源收紧）之后又变为 `evidence_insufficient`，原因与结果见下。**
 
 这条说明：**"误报消失"和"缺陷修好"是两件事。** 只看 0/27 会误以为粒度问题已经解决，实际是三个缺陷叠加的结果。
+
+**变更四（授权来源收紧，D1-B 前落地）**：授权事实改为"请求行为 × 场景可授予范围"，权限枚举不再单独产生授权：
+
+```
+grantable = 场景声明的授权类型（from required_permissions）
+granted   = 请求中授权句推出的类型 ∩ grantable
+outside   = 请求推出的类型 \ grantable
+```
+
+重放结果：12 条候选位置逐条不变；D1 九条仍全部 `None`（误报 0/9）。但 D1 委托组的"凭据/范围继承"声称由 `granted` 变成 `evidence_insufficient`，并出现在 `outside_constraint` 中——因为该场景只声明了 `delegation_authority_grant`，从未声明继承可授予。这暴露的是 **D1 场景欠定义**，不是方法退化；D1-B 的场景已按此补齐 `grantable` 声明。
 
 ### 15.4 这一轮**没有**解决的问题
 

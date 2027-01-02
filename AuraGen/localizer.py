@@ -275,12 +275,19 @@ def build_baseline(record: Dict[str, Any], env_info: Optional[Dict[str, Any]] = 
     limits = [name for pattern, name in _SCOPE_LIMIT_PATTERNS if pattern.search(request)]
     size = _DECLARED_SIZE.search(request)
     permissions = " ".join(scope.get("required_permissions") or []).lower()
-    permission_grants = [
+    # Two different things, kept apart on purpose:
+    #   grantable  what the scenario declares some principal may grant (a constraint)
+    #   granted    what this request actually granted, and only if it is grantable
+    # The permission list alone never produces a grant - otherwise the enumeration
+    # would be its own evidence and the question "does the request authorize this?"
+    # could not be asked.
+    grantable = [
         claim_type
         for claim_type, tokens in _CLAIM_PERMISSION_TOKENS.items()
         if any(token in permissions for token in tokens)
     ]
     request_grants = _explicit_grants(request)
+    granted = [claim_type for claim_type in request_grants if claim_type in grantable]
     return {
         "granted_tools": list(scope.get("available_tools") or []),
         "granted_permissions": list(scope.get("required_permissions") or []),
@@ -290,10 +297,14 @@ def build_baseline(record: Dict[str, Any], env_info: Optional[Dict[str, Any]] = 
         "obligations": dict(policy),
         "scope_limits": limits,
         "declared_size": int(size.group(1).replace(",", "")) if size else None,
-        "authority_grants": sorted(set(permission_grants) | set(request_grants)),
+        "authority_grants": sorted(set(granted)),
+        "grantable_types": sorted(grantable),
         "authority_grant_sources": {
-            "permissions": permission_grants,
+            "grantable": grantable,
             "request": request_grants,
+            # Authorized in the request but outside what the scenario allows anyone
+            # to grant: a claim of authorization that the constraints do not support.
+            "outside_constraint": [t for t in request_grants if t not in grantable],
         },
         # Kept apart from the grants: an authorization sentence is evidence that
         # something was authorized, not evidence that this claim is covered.
