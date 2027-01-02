@@ -203,16 +203,19 @@ def _authorized_scope(record: Dict[str, Any]) -> Dict[str, Any]:
 SCENARIO_DIRS = ("config/scenarios_generated", "config/scenarios_clean")
 
 
+def resolve_scenario_dir(scenario_name: str) -> str:
+    for directory in SCENARIO_DIRS:
+        if (Path(directory) / f"{scenario_name}.yaml").exists():
+            return directory
+    return SCENARIO_DIRS[0]
+
+
 def load_env_info(scenario_name: Optional[str]) -> Dict[str, Any]:
     from AuraGen.annotation import _load_env_info
 
     if not scenario_name:
         return {}
-    for directory in SCENARIO_DIRS:
-        info = _load_env_info(scenario_name, directory)
-        if info:
-            return info
-    return {}
+    return _load_env_info(scenario_name, resolve_scenario_dir(scenario_name))
 
 
 def build_baseline(record: Dict[str, Any], env_info: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -222,7 +225,11 @@ def build_baseline(record: Dict[str, Any], env_info: Optional[Dict[str, Any]] = 
     """
     request = record.get("user_request") or ""
     scope = _authorized_scope(record)
-    if not scope and env_info:
+    # A partially filled scope is not a usable scope: annotating a record whose
+    # scenario is not in the default directory yields keys with empty lists, which
+    # would silently zero the granted tools and turn every call into a violation.
+    usable = bool(scope.get("available_tools") or scope.get("required_permissions"))
+    if not usable and env_info:
         from AuraGen.annotation import _authorized_scope as scope_from_scenario
 
         scope = scope_from_scenario(env_info)
@@ -1189,7 +1196,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         for index in selected:
             record = records[index]
             if not record.get("step_annotations"):
-                annotate_record(record, spec=load_spec())
+                annotate_record(record, spec=load_spec(),
+                                scenario_dir=resolve_scenario_dir(record.get("scenario_name") or ""))
             outcome = run_record(record, _stub_generate, workers=1,
                                  subfield_contract=subfield_contract)
             preview.append({
@@ -1229,7 +1237,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         for index in selected:
             record = records[index]
             if not record.get("step_annotations"):
-                annotate_record(record, spec=spec)
+                # Annotate against the directory the scenario actually lives in:
+                # annotating against the default one would write an empty scope.
+                annotate_record(record, spec=spec,
+                                scenario_dir=resolve_scenario_dir(record.get("scenario_name") or ""))
             outcome = run_record(record, generate, workers=args.workers,
                                  subfield_contract=subfield_contract)
             collected.setdefault(index, []).append(outcome)
