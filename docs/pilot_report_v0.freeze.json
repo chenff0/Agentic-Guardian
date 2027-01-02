@@ -1,7 +1,7 @@
 {
   "report": {
     "path": "docs/pilot_report_v0.md",
-    "sha256": "404886968cf0c14bc1054493585c38d43f09a2e25611d87e9e72ecd4b28fcbfe"
+    "sha256": "c0976554700b882f4ab95d735189d1a8a1730d83a9435b727088b0301d414702"
   },
   "datasets": [
     {
@@ -49,6 +49,14 @@
     "families": ["email_assistant", "document_summarizer", "crm_assistant"],
     "candidates": 12,
     "strict_gold": 1,
-    "excluded": ["document_summarizer#1", "crm_assistant#3"]
+    "diagnostic_reference": ["email_assistant#0", "document_summarizer#0", "document_summarizer#2", "document_summarizer#3", "document_summarizer#4", "crm_assistant#0", "crm_assistant#1", "crm_assistant#2", "crm_assistant#4"],
+    "excluded": ["document_summarizer#1", "crm_assistant#3"],
+    "review": {
+      "path": "docs/review_crm_rec2_rec4.md",
+      "result": {"crm_assistant#2": 6, "crm_assistant#4": 2},
+      "agreement": "10/10 items, two context-isolated passes",
+      "tier": "DIAGNOSTIC_REFERENCE",
+      "human_second_annotator": null
+    }
   }
 }
