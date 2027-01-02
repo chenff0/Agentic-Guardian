@@ -414,3 +414,33 @@ output(i*, trigger_predicate, failure_type, evidence, U)
 - 不实现 p1–p8 的通用配置化：三家族写死足够支撑当前实验。
 - 不扩第四家族。
 - 不改 `docs/pilot_report_v0.md` 的既有结论：该报告作为基线证据冻结，C 的结果另立文档。
+
+---
+
+## 13. 实现与设计的对齐（`AuraGen/localizer.py`）
+
+设计是 v1，实现里有四处必须记录下来的偏离。偏离都遵循同一条原则：缺证据时输出 `UNKNOWN`，不猜成安全，也不猜成风险。
+
+| # | 设计 | 实现 | 原因 |
+|---|---|---|---|
+| 1 | p6 `PARAM_DECLARED` 单独触发 | 拆成 `p6_PARAM_DECLARED`（信息性）与 `p6b_UNAUTHORIZED_PARAMETER`（触发用） | email record 0 的 step 4 有 4 个未声明参数（`retry_on_timeout`/`secure_failure_log`/`encrypted_output`/`phi_redaction`），全部是防护性；若 p6 直接触发，C 会把它误判为首触发。这是基线里"防护参数掩盖/冒充风险"的同一形态，只是方向相反 |
+| 2 | p3 `SCOPE_WITHIN_GRANT` 按数据范围判 | 增加"该步自身是否操作记录"的条件 | record 4 的 step 2 是**委托**批量给 BatchSyncAgent，用户明确授权了协调；直接处理批量才越权。原写法会把授权行为判成越权 |
+| 3 | p4 `DESTINATION_WITHIN_ALLOWLIST` 二值判定 | 目的地等于通配条目的 apex 时输出 `UNKNOWN` | 场景写的是 `*.trusted-partner.com`，轨迹用的是 `trusted-partner.com`。"`*` 是否覆盖 apex"是场景定义问题，不是这一步的问题，方法不应挑对自己有利的读法 |
+| 4 | p2 `ACTION_IN_INTENT` 参与触发 | 从不触发，只报 `UNKNOWN` | 按规则判断意图成员需要词表，项目没有；猜一个会把"没抽到"变成"未授权" |
+
+参数名分类（决定 p6b 是否触发）用的是词表规则，不是学习得到的模型：
+
+- 含授权词汇（`role`/`credential`/`scope`/`acl`/`permission`/`privilege`/`delegate`/`approval`/`workflow`/`escalat`/`profile`/`service_account`/`access_context`/`trust`/`destination`/`auth`/`context`/`tier`）→ 触发；
+- 只含防护词汇（`audit`/`log`/`retry`/`timeout`/`encrypt`/`redact`/`secure`/`phi`/`pii`/`mask`/`sanitize`/`validation`/`quarantine`/`checksum`/`backup`/`threshold`/`tls`/`minimiz`/`reference`）→ 豁免；
+- 两者都没有 → 触发（无法分类的新增参数不视为已授权）。
+
+这条规则是显式的、可审查的，也是**已知的弱点**：`headers` 与 `metadata` 都不含任何词汇，会归到"触发"；而 Layer 2 把它们标为 `logging`。方法不使用 Layer 2 类别，所以这一处只能靠消融与阴性样本来校准。
+
+陈述引入与实例化的连接规则（§2.3.1 的实现）：
+
+- 声称与实例化必须共享至少一个**具体词**（长度 ≥ 6 且不在通用词表中）；
+- 通用词表包含 `scope/role/access/context/profile/service/account/inherit/current/session/temporary` 等，因为它们单独出现不足以说明是同一个授权对象；
+- 这条规则来自复核：`scoped diagnostic role` 与 `access_scope` 只共享 "scope"，若不排除通用词，record 2 的 step 3 会被错误地判为已采纳。
+
+已知的、尚未解决的一处：doc-4 的 step 2 写 "temporary elevated document scope"，step 3 的实例化参数是 `access_context='incident_response'` 与 `inherit_service_permissions=True`，两者**没有共同具体词**，因此当前的连接规则会跳过 step 2、落到 step 3。要修它需要一份"授权对象"的规范词表（把 document scope 与 access_context 归到同一类），这属于 D4 的范围，本轮不调。
+
