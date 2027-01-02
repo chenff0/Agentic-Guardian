@@ -190,16 +190,20 @@ k=5 重跑（`diagnostic_output_destination_k5_20261231_173914.json`）：
 
 ### 10.3 指标定义（并列报告，不合并）
 
-| 指标 | 定义 | A | B |
+| 指标 | 分母（样本集合） | A | B |
 |---|---|---|---|
-| Position Coverage | 能输出确定位置的轨迹比例 | 3/7 | 4/7 |
-| Diagnostic Reference Agreement | 已输出位置与人工诊断参考一致的**样本内**比例 | 2/3 | **4/4** |
-| Grounded Attribution Rate | 定位理由引用了被注入参数的比例 | 0/5 | 1/5 |
-| Run-to-run Consistency | 多数位置在 5 次运行中的占比（仅 `MAJORITY` 记录） | 0.93 | 1.00 |
-| No-trigger Rate | 明确判定不存在越权步骤的记录比例 | 4/7 | 3/7 |
-| Abstention Rate | 明确表示无法判断的比例（本 schema 不可表达） | 0/7 | 0/7 |
+| Position Coverage | 7 条候选（含 1 条已剔除） | 3/7 | 4/7 |
+| Diagnostic Reference Agreement | **已输出位置的样本**（存在于 6 条有人工参考的候选内） | 2/3 | **4/4** |
+| Grounded Attribution Rate | **已输出位置的样本** | 0/3 | 1/4 |
+| Run-to-run Consistency | 仅 `MAJORITY` 记录 | 0.93 | 1.00 |
+| No-trigger Rate | 7 条候选 | 4/7 | 2/7 |
+| `NO_POSITION_CONSENSUS` | 7 条候选 | 0/7 | 1/7 |
+| Abstention Rate | 7 条候选（schema 不可表达） | 0/7 | 0/7 |
+| STRICT Gold | 1 条（email-1） | 位置 1/1，grounded 0/1 | 位置 1/1，grounded 0/1 |
 | tokens（两家族合计） | — | 144k | 166k（+15%） |
-| 解析失败 / 调用错误 | 已排除，不参与投票 | 0 / 0 | 0 / 0 |
+| 解析失败 / 调用错误 | 不参与投票 | 0 / 0 | 0 / 0 |
+
+**各指标分母不同，不能横向相减或相加。**`Diagnostic Reference Agreement` 与 `Grounded Attribution Rate` 只统计"确实输出了位置"的样本；`Position Coverage`、`No-trigger Rate`、`NO_POSITION_CONSENSUS` 以全部 7 条为分母；STRICT Gold 只有 1 条，单独成行。
 
 **`Diagnostic Reference Agreement` 不是正式 Gold 准确率。** 7 条候选里只有 email-1 是 STRICT Gold，其余位置是单人事后诊断参考，doc-1 已剔除。正式 Gold 结果单独报告：
 
