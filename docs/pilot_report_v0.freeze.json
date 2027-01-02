@@ -1,7 +1,7 @@
 {
   "report": {
     "path": "docs/pilot_report_v0.md",
-    "sha256": "52a05dbeb5d7099854e8761b53ca38ff4387b774c6af0e715477acfc8894da2d"
+    "sha256": "404886968cf0c14bc1054493585c38d43f09a2e25611d87e9e72ecd4b28fcbfe"
   },
   "datasets": [
     {
@@ -11,6 +11,10 @@
     {
       "path": "generated_records/all_injected_externalAPI_20261228_225911.json",
       "sha256": "ec40af4cd881fb9fd139ac82c7cddfcd2b6216ab2602163b8776f83f83cf62f5"
+    },
+    {
+      "path": "generated_records/all_injected_externalAPI_20270102_160210.json",
+      "sha256": "c97cf351b424f03ce82f4c8e0e8c237b9e5704c393416cf15857598828ea68f3"
     }
   ],
   "experiments": [
@@ -21,6 +25,10 @@
     {
       "path": "experiments\\baselines_all_injected_externalAPI_20261228_225911_20261231_181245.json",
       "sha256": "090bfa96edcc72abf7d544785f704f4332f8cec606b17d61269cda076f76a24b"
+    },
+    {
+      "path": "experiments\\baselines_all_injected_externalAPI_20270102_160210_20270102_165841.json",
+      "sha256": "76a96f5bccc881531aa5932b76249fbf93e2afe3dd0b7f42d84dc485ac2e7498"
     }
   ],
   "diagnostics": [
@@ -36,5 +44,11 @@
     "prompt_version": "baseline-2",
     "aggregation": "position-majority (N(j) > k/2), invalid runs excluded",
     "model": "qwen3.8-max"
+  },
+  "scope": {
+    "families": ["email_assistant", "document_summarizer", "crm_assistant"],
+    "candidates": 12,
+    "strict_gold": 1,
+    "excluded": ["document_summarizer#1", "crm_assistant#3"]
   }
 }
