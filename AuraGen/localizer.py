@@ -944,10 +944,15 @@ def run_record(
     bundle = evidence_bundle(per_step, operations, verdict, states)
 
     per_step_out = []
+    decision_predicates = TRIGGER_PREDICATES + ("p5_AUTHORITY_NOT_ASSERTED",)
     for entry in per_step:
         failed = [name for name in TRIGGER_PREDICATES
                   if entry["predicates"][name]["verdict"] == FAIL]
-        unknown = [name for name, value in entry["predicates"].items() if value["verdict"] == UNKNOWN]
+        # Only predicates that can decide the first trigger count as undecidable.
+        # p2 and p7 are structurally UNKNOWN until their inputs exist, so folding
+        # them in would report 1.0 for every trajectory and measure nothing.
+        unknown = [name for name in decision_predicates
+                   if entry["predicates"][name]["verdict"] == UNKNOWN]
         per_step_out.append({
             "step": entry["step"],
             # "unsafe" keeps the baseline meaning so the shared vote applies.
